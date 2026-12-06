@@ -1,0 +1,55 @@
+{
+  "brand": "BimaRakshak AI",
+  "tagline": "Unified Crop & Micro-Insurance Intelligence",
+  "nav": {
+    "dashboard": "Dashboard",
+    "farms": "My Farms",
+    "compare": "Browse & Compare Plans",
+    "myPolicies": "My Policies",
+    "calculator": "Damage AI & Payout",
+    "claims": "Claims & Tracking",
+    "payments": "Payments & Receipts",
+    "complaints": "Grievances",
+    "insurerClaims": "Claims Queue",
+    "fraudAlerts": "Fraud Alerts",
+    "policyBuilder": "Policy Products",
+    "insuredFarmers": "Farmers Directory",
+    "adminInsurers": "Insurance Companies",
+    "adminUsers": "Users & Roles",
+    "adminIntegrations": "Integrations",
+    "logout": "Sign Out"
+  },
+  "auth": {
+    "welcome": "Sign in to BimaRakshak AI",
+    "subtitle": "One unified portal for farmers, insurers, investigators, and platform governance.",
+    "identifier": "Phone Number or Email",
+    "password": "Password",
+    "signIn": "Sign In",
+    "registerFarmer": "New Farmer? Register with OTP",
+    "demoTitle": "Quick Demo Accounts"
+  },
+  "farmer": {
+    "hello": "Namaste",
+    "protectedCover": "Active Sum Insured",
+    "activePolicies": "Active Policies",
+    "openClaims": "Open Claims",
+    "payoutsReceived": "Payouts Received",
+    "quickActions": "Quick Actions",
+    "registerFarm": "Register New Farm",
+    "comparePlans": "Compare Crop Plans",
+    "submitClaim": "File Crop Damage Claim",
+    "simulatePayout": "Micro-Insurance Calculator",
+    "weatherAlerts": "Weather & Scam Safety Alerts"
+  },
+  "common": {
+    "loading": "Loading...",
+    "submit": "Submit",
+    "cancel": "Cancel",
+    "save": "Save",
+    "downloadPdf": "Download PDF",
+    "exportCsv": "Export CSV",
+    "search": "Search...",
+    "noData": "No records found",
+    "aiDisclaimer": "AI provides assessment & risk intelligence only. Final decisions rest with authorized Insurer Officers."
+  }
+}

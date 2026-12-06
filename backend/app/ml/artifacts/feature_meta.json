@@ -1,0 +1,29 @@
+{
+  "feature_columns": [
+    "claim_amount_ratio",
+    "claimed_damage_pct",
+    "weather_severity_score",
+    "days_since_policy_start",
+    "prior_claims_count",
+    "duplicate_image_match",
+    "location_distance_km",
+    "multi_insurer_overlap",
+    "village_cluster_claim_rate",
+    "exif_mismatch"
+  ],
+  "feature_importances": {
+    "claim_amount_ratio": 0.2124,
+    "claimed_damage_pct": 0.0011,
+    "weather_severity_score": 0.0681,
+    "days_since_policy_start": 0.0618,
+    "prior_claims_count": 0.0,
+    "duplicate_image_match": 0.0,
+    "location_distance_km": 0.4177,
+    "multi_insurer_overlap": 0.0,
+    "village_cluster_claim_rate": 0.2389,
+    "exif_mismatch": 0.0
+  },
+  "roc_auc": 1.0,
+  "n_train": 2400,
+  "n_test": 600
+}

@@ -1,0 +1,55 @@
+{
+  "brand": "ବିମାରକ୍ଷକ AI",
+  "tagline": "ଏକୀକୃତ ଫସଲ ଓ ମାଇକ୍ରୋ-ଇନସ୍ୟୁରାନ୍ସ ପ୍ଲାଟଫର୍ମ",
+  "nav": {
+    "dashboard": "ଡ୍ୟାସବୋର୍ଡ",
+    "farms": "ମୋ ଜମି",
+    "compare": "ପଲିସି ତୁଳନା",
+    "myPolicies": "ମୋ ପଲିସି",
+    "calculator": "କ୍ଷତି AI ଓ କ୍ଷତିପୂରଣ",
+    "claims": "ଦାବି ଓ ଟ୍ରାକିଂ",
+    "payments": "ପୈଠ ଓ ରସିଦ୍",
+    "complaints": "ଅଭିଯୋଗ",
+    "insurerClaims": "ଦାବି ତାଲିକା",
+    "fraudAlerts": "ଠକେଇ ସତର୍କତା",
+    "policyBuilder": "ପଲିସି ଯୋଜନା",
+    "insuredFarmers": "ଚାଷୀ ତାଲିକା",
+    "adminInsurers": "ବୀମା କମ୍ପାନୀ",
+    "adminUsers": "ବ୍ୟବହାରକାରୀ ଓ ଭୂମିକା",
+    "adminIntegrations": "ଇଣ୍ଟିଗ୍ରେସନ୍",
+    "logout": "ଲଗ୍ ଆଉଟ୍"
+  },
+  "auth": {
+    "welcome": "ବିମାରକ୍ଷକ AI ରେ ସାଇନ୍ ଇନ୍ କରନ୍ତୁ",
+    "subtitle": "ଚାଷୀ, ବୀମା କମ୍ପାନୀ, ତଦନ୍ତକାରୀ ଏବଂ ପ୍ରଶାସକଙ୍କ ପାଇଁ ଏକକ ପୋର୍ଟାଲ୍।",
+    "identifier": "ଫୋନ୍ ନମ୍ବର କିମ୍ବା ଇମେଲ୍",
+    "password": "ପାସୱାର୍ଡ",
+    "signIn": "ସାଇନ୍ ଇନ୍",
+    "registerFarmer": "ନୂଆ ଚାଷୀ? OTP ସହିତ ପଞ୍ଜୀକରଣ କରନ୍ତୁ",
+    "demoTitle": "ଡେମୋ ଆକାଉଣ୍ଟ"
+  },
+  "farmer": {
+    "hello": "ନମସ୍କାର",
+    "protectedCover": "ମୋଟ ବୀମା ରାଶି",
+    "activePolicies": "ସକ୍ରିୟ ପଲିସି",
+    "openClaims": "ଚାଲୁଥିବା ଦାବି",
+    "payoutsReceived": "ମିଳିଥିବା କ୍ଷତିପୂରଣ",
+    "quickActions": "ଶୀଘ୍ର ସେବା",
+    "registerFarm": "ନୂଆ ଜମି ପଞ୍ଜୀକରଣ",
+    "comparePlans": "ପଲିସି ତୁଳନା କରନ୍ତୁ",
+    "submitClaim": "ଫସଲ କ୍ଷତି ଦାବି ଦାଖଲ",
+    "simulatePayout": "ମାଇକ୍ରୋ-ଇନସ୍ୟୁରାନ୍ସ କ୍ୟାଲକୁଲେଟର",
+    "weatherAlerts": "ପାଣିପାଗ ଓ ଠକେଇ ସୁରକ୍ଷା ସୂଚନା"
+  },
+  "common": {
+    "loading": "ଲୋଡ୍ ହେଉଛି...",
+    "submit": "ଦାଖଲ କରନ୍ତୁ",
+    "cancel": "ବାତିଲ୍",
+    "save": "ସଂରକ୍ଷଣ",
+    "downloadPdf": "PDF ଡାଉନଲୋଡ୍",
+    "exportCsv": "CSV ରପ୍ତାନି",
+    "search": "ଖୋଜନ୍ତୁ...",
+    "noData": "କୌଣସି ତଥ୍ୟ ମିଳିଲା ନାହିଁ",
+    "aiDisclaimer": "AI କେବଳ କ୍ଷତି ଓ ବିପଦ ଆକଳନରେ ସହାୟତା କରେ; ଚୂଡ଼ାନ୍ତ ନିଷ୍ପତ୍ତି ବୀମା ଅଧିକାରୀ ନିଅନ୍ତି।"
+  }
+}
