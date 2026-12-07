@@ -1,4 +1,10 @@
+from types import SimpleNamespace
+import uuid
+from fastapi.testclient import TestClient
 import pytest
+
+from app.core.config import Settings
+from app.core.deps import get_current_user
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -6,6 +12,7 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
+from app.main import app
 
 
 def test_password_hash_and_verify():
@@ -31,3 +38,71 @@ def test_access_and_refresh_tokens():
 def test_invalid_token_raises():
     with pytest.raises(ValueError):
         decode_token("not.a.valid.jwt")
+
+
+def test_production_requires_strong_jwt_secret():
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, APP_ENV="production", JWT_SECRET="")
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, APP_ENV="production", JWT_SECRET="replace-with-strong-random-64-char-secret")
+    ok = Settings(_env_file=None, APP_ENV="production", JWT_SECRET="a_very_strong_random_secret_value_123")
+    assert ok.APP_ENV == "production"
+
+
+def test_fraud_and_damage_endpoints_require_auth_and_roles():
+    client = TestClient(app)
+    fraud_payload = {
+        "claim_amount_ratio": 0.4,
+        "claimed_damage_pct": 30.0,
+        "weather_severity_score": 0.7,
+        "days_since_policy_start": 45,
+        "prior_claims_count": 0,
+        "duplicate_image_match": 0,
+        "location_distance_km": 0.5,
+        "multi_insurer_overlap": 0,
+        "village_cluster_claim_rate": 0.1,
+        "exif_mismatch": 0,
+    }
+
+    try:
+        # Unauthenticated requests must fail with 401
+        assert client.post("/api/fraud/score", json=fraud_payload).status_code == 401
+        assert client.post("/api/v1/fraud/score", json=fraud_payload).status_code == 401
+        assert client.post("/api/damage/assess", data={"crop_type": "Paddy"}).status_code == 401
+        assert client.post("/api/v1/damage/assess", data={"crop_type": "Paddy"}).status_code == 401
+
+        # FARMER blocked from fraud/score (403), allowed on damage/assess (200)
+        farmer = SimpleNamespace(id=uuid.uuid4(), role="FARMER", insurer_id=None, is_active=True)
+        app.dependency_overrides[get_current_user] = lambda: farmer
+        assert client.post("/api/fraud/score", json=fraud_payload).status_code == 403
+        assert client.post("/api/v1/fraud/score", json=fraud_payload).status_code == 403
+        dmg_res = client.post("/api/damage/assess", data={"crop_type": "Paddy", "damage_cause": "FLOOD"})
+        assert dmg_res.status_code == 200
+
+        # INSURER_OFFICER allowed on fraud/score (200)
+        officer = SimpleNamespace(id=uuid.uuid4(), role="INSURER_OFFICER", insurer_id=uuid.uuid4(), is_active=True)
+        app.dependency_overrides[get_current_user] = lambda: officer
+        assert client.post("/api/fraud/score", json=fraud_payload).status_code == 200
+        assert client.post("/api/v1/fraud/score", json=fraud_payload).status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_mock_otp_disabled_in_production(monkeypatch):
+    client = TestClient(app)
+    prod_settings = Settings(_env_file=None, APP_ENV="production", JWT_SECRET="a_very_strong_random_secret_value_123")
+    monkeypatch.setattr("app.api.v1.auth.get_settings", lambda: prod_settings)
+
+    otp_resp = client.post("/api/v1/auth/send-otp", json={"phone": "9876500099"})
+    assert otp_resp.status_code == 503
+
+    reg_resp = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Test Farmer",
+            "phone": "9876500099",
+            "password": "Password@123",
+            "otp_code": "123456",
+        },
+    )
+    assert reg_resp.status_code == 503

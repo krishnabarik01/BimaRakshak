@@ -1,17 +1,17 @@
 {
   "brand": "ବିମାରକ୍ଷକ AI",
-  "tagline": "ଏକୀକୃତ ଫସଲ ଓ ମାଇକ୍ରୋ-ଇନସ୍ୟୁରାନ୍ସ ପ୍ଲାଟଫର୍ମ",
+  "tagline": "ClaimSaathi AI, MicroShield AI ଏବଂ CropLoss Intelligence",
   "nav": {
     "dashboard": "ଡ୍ୟାସବୋର୍ଡ",
     "farms": "ମୋ ଜମି",
-    "compare": "ପଲିସି ତୁଳନା",
+    "compare": "MicroShield AI ଯୋଜନା",
     "myPolicies": "ମୋ ପଲିସି",
-    "calculator": "କ୍ଷତି AI ଓ କ୍ଷତିପୂରଣ",
-    "claims": "ଦାବି ଓ ଟ୍ରାକିଂ",
+    "calculator": "ଦାବି ଆକଳନ (ସାଙ୍କେତିକ)",
+    "claims": "ClaimSaathi AI (ଦାବି)",
     "payments": "ପୈଠ ଓ ରସିଦ୍",
-    "complaints": "ଅଭିଯୋଗ",
-    "insurerClaims": "ଦାବି ତାଲିକା",
-    "fraudAlerts": "ଠକେଇ ସତର୍କତା",
+    "insurerClaims": "InsurerShield AI ତାଲିକା",
+    "fraudAlerts": "InsurerShield ସତର୍କତା",
+    "attackSimulator": "ଆଟାକ୍ ସିମୁଲେଟର୍",
     "policyBuilder": "ପଲିସି ଯୋଜନା",
     "insuredFarmers": "ଚାଷୀ ତାଲିକା",
     "adminInsurers": "ବୀମା କମ୍ପାନୀ",
@@ -21,7 +21,7 @@
   },
   "auth": {
     "welcome": "ବିମାରକ୍ଷକ AI ରେ ସାଇନ୍ ଇନ୍ କରନ୍ତୁ",
-    "subtitle": "ଚାଷୀ, ବୀମା କମ୍ପାନୀ, ତଦନ୍ତକାରୀ ଏବଂ ପ୍ରଶାସକଙ୍କ ପାଇଁ ଏକକ ପୋର୍ଟାଲ୍।",
+    "subtitle": "ଚାଷୀ, ବୀମା କମ୍ପାନୀ, ତଦନ୍ତକାରୀ ଏବଂ ପ୍ରଶାସକଙ୍କ ପାଇଁ ଅଫଲାଇନ୍-ସକ୍ଷମ ବହୁଭାଷୀ ପୋର୍ଟାଲ୍।",
     "identifier": "ଫୋନ୍ ନମ୍ବର କିମ୍ବା ଇମେଲ୍",
     "password": "ପାସୱାର୍ଡ",
     "signIn": "ସାଇନ୍ ଇନ୍",
@@ -30,15 +30,15 @@
   },
   "farmer": {
     "hello": "ନମସ୍କାର",
-    "protectedCover": "ମୋଟ ବୀମା ରାଶି",
+    "protectedCover": "ସକ୍ରିୟ ବୀମା ରାଶି",
     "activePolicies": "ସକ୍ରିୟ ପଲିସି",
     "openClaims": "ଚାଲୁଥିବା ଦାବି",
     "payoutsReceived": "ମିଳିଥିବା କ୍ଷତିପୂରଣ",
     "quickActions": "ଶୀଘ୍ର ସେବା",
     "registerFarm": "ନୂଆ ଜମି ପଞ୍ଜୀକରଣ",
-    "comparePlans": "ପଲିସି ତୁଳନା କରନ୍ତୁ",
-    "submitClaim": "ଫସଲ କ୍ଷତି ଦାବି ଦାଖଲ",
-    "simulatePayout": "ମାଇକ୍ରୋ-ଇନସ୍ୟୁରାନ୍ସ କ୍ୟାଲକୁଲେଟର",
+    "comparePlans": "MicroShield AI ଯୋଜନା",
+    "submitClaim": "ClaimSaathi AI: ଦାବି ଦାଖଲ",
+    "simulatePayout": "ଦାବି ଆକଳନ (ସାଙ୍କେତିକ)",
     "weatherAlerts": "ପାଣିପାଗ ଓ ଠକେଇ ସୁରକ୍ଷା ସୂଚନା"
   },
   "common": {
@@ -50,6 +50,6 @@
     "exportCsv": "CSV ରପ୍ତାନି",
     "search": "ଖୋଜନ୍ତୁ...",
     "noData": "କୌଣସି ତଥ୍ୟ ମିଳିଲା ନାହିଁ",
-    "aiDisclaimer": "AI କେବଳ କ୍ଷତି ଓ ବିପଦ ଆକଳନରେ ସହାୟତା କରେ; ଚୂଡ଼ାନ୍ତ ନିଷ୍ପତ୍ତି ବୀମା ଅଧିକାରୀ ନିଅନ୍ତି।"
+    "aiDisclaimer": "କେବଳ ସାଙ୍କେତିକ ଆକଳନ। ଚୂଡ଼ାନ୍ତ ନିଷ୍ପତ୍ତି ବୀମା ଅଧିକାରୀ ନିଅନ୍ତି।"
   }
 }

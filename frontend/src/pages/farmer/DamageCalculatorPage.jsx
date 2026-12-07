@@ -18,11 +18,15 @@ export default function DamageCalculatorPage() {
   const [assessment, setAssessment] = useState(null);
   const [assessing, setAssessing] = useState(false);
 
-  // Live proportional payout calculation matching backend formula
+  // Indicative payout range calculation (advisory only)
   const eligible = damagePct >= minThreshold;
   const grossPayout = eligible ? Math.round(sumInsured * (damagePct / 100) * policyFactor) : 0;
   const deductibleAmt = eligible ? Math.round(sumInsured * (deductiblePct / 100)) : 0;
-  const netPayout = eligible ? Math.max(0, Math.min(sumInsured, grossPayout - deductibleAmt)) : 0;
+  const baseNet = eligible ? Math.max(0, Math.min(sumInsured, grossPayout - deductibleAmt)) : 0;
+  const confidence = assessment?.confidence ?? 0.80;
+  const spread = Math.max(0.10, Math.min(0.35, 1.0 - confidence));
+  const indicativeMin = eligible ? Math.round(Math.max(0, baseNet * (1 - spread))) : 0;
+  const indicativeMax = eligible ? Math.round(Math.min(sumInsured, baseNet * (1 + spread))) : 0;
 
   useEffect(() => {
     api.get("/farmers/policies").then((res) => {
@@ -86,10 +90,10 @@ export default function DamageCalculatorPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-display font-bold text-slate-900">
-          Micro-Insurance & Partial Crop Damage AI
+          Claim Estimator (Indicative) — CropLoss Intelligence
         </h1>
         <p className="text-sm text-slate-500">
-          Simulate proportional payouts for partial crop loss (e.g., 30% damage = 30% compensation) and run multimodal image + NDVI + weather analysis.
+          Estimate an indicative payout range for partial crop damage and inspect image + weather signals.
         </p>
       </div>
 
@@ -99,19 +103,21 @@ export default function DamageCalculatorPage() {
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <Calculator className="h-5 w-5 text-forest-800" />
-              Live Partial Damage Payout Simulator
+              MicroShield AI Indicative Range Simulator
             </h2>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
-              Proportional Cover
+              Advisory Range
             </span>
           </div>
 
-          <div className="rounded-2xl bg-forest-900 text-white p-5">
+          <div className="rounded-2xl bg-forest-900 text-white p-5 space-y-2">
             <p className="text-xs text-emerald-200 uppercase tracking-wider font-semibold">
-              Estimated Compensation
+              Indicative Payout Range
             </p>
-            <div className="flex items-baseline justify-between mt-1">
-              <p className="text-3xl font-extrabold tabular-nums">{formatINR(netPayout)}</p>
+            <div className="flex items-baseline justify-between gap-2 flex-wrap mt-1">
+              <p className="text-2xl sm:text-3xl font-extrabold tabular-nums">
+                {eligible ? `${formatINR(indicativeMin)} – ${formatINR(indicativeMax)}` : formatINR(0)}
+              </p>
               <span
                 className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
                   eligible ? "bg-emerald-500/25 text-emerald-100" : "bg-rose-500/30 text-rose-100"
@@ -120,8 +126,11 @@ export default function DamageCalculatorPage() {
                 {eligible ? "Eligible" : `Below ${minThreshold}% Threshold`}
               </span>
             </div>
-            <p className="text-xs text-emerald-200 mt-2 tabular-nums">
-              Formula: {formatINR(sumInsured)} × ({damagePct}% / 100) × {policyFactor} − {deductiblePct}% deductible
+            <p className="text-xs text-emerald-100 tabular-nums">
+              Policy rules used: Threshold {minThreshold}% · Deductible {deductiblePct}% · Policy Factor {policyFactor} · Cover {formatINR(sumInsured)}
+            </p>
+            <p className="text-[11px] text-amber-200 font-medium pt-1 border-t border-white/15">
+              Indicative only. Final amount depends on policy terms and official assessment guidelines.
             </p>
           </div>
 
@@ -283,13 +292,16 @@ export default function DamageCalculatorPage() {
                 </div>
                 <div className="rounded-xl bg-white border border-slate-200 p-2.5">
                   <div className="flex items-center gap-1 text-slate-500 mb-1">
-                    <Satellite className="h-3.5 w-3.5 text-amber-600" /> NDVI Score
+                    <Satellite className="h-3.5 w-3.5 text-amber-600" />
+                    <span>{assessment.ndvi_is_simulated ? "NDVI (SIMULATED)" : "NDVI Score"}</span>
                   </div>
                   <p className="font-bold text-slate-900 tabular-nums">
-                    {assessment.breakdown.ndvi_score}
+                    {assessment.breakdown.ndvi_score ?? "—"}
                   </p>
-                  <p className="text-[10px] text-slate-400 tabular-nums">
-                    Loss: {assessment.breakdown.ndvi_damage_pct}%
+                  <p className="text-[10px] text-amber-700 font-medium">
+                    {assessment.ndvi_is_simulated
+                      ? "Demo panel (excluded from calc)"
+                      : `Loss: ${assessment.breakdown.ndvi_damage_pct}%`}
                   </p>
                 </div>
                 <div className="rounded-xl bg-white border border-slate-200 p-2.5">
@@ -297,10 +309,14 @@ export default function DamageCalculatorPage() {
                     <CloudRain className="h-3.5 w-3.5 text-sky-600" /> Weather
                   </div>
                   <p className="font-bold text-slate-900 tabular-nums">
-                    {assessment.breakdown.weather_damage_pct}%
+                    {assessment.weather_verified
+                      ? `${assessment.breakdown.weather_damage_pct}%`
+                      : "Unverified"}
                   </p>
                   <p className="text-[10px] text-slate-400 tabular-nums">
-                    Severity: {assessment.breakdown.weather_severity_score}
+                    {assessment.weather_verified
+                      ? `Severity: ${assessment.breakdown.weather_severity_score}`
+                      : "Weather telemetry unavailable"}
                   </p>
                 </div>
               </div>

@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.deps import get_current_user
 from app.core.security import (
     create_access_token,
@@ -54,6 +55,11 @@ async def _to_user_summary(db: AsyncSession, user: User) -> UserSummary:
 
 @router.post("/send-otp")
 async def send_mock_otp(payload: SendOtpRequest):
+    if (get_settings().APP_ENV or "").lower() == "production":
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Demo OTP service is disabled in production. Configure an SMS OTP provider.",
+        )
     return {
         "success": True,
         "message": f"OTP sent to {payload.phone}. For demo mode use OTP 123456.",
@@ -63,6 +69,11 @@ async def send_mock_otp(payload: SendOtpRequest):
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register_farmer(payload: RegisterFarmerRequest, db: AsyncSession = Depends(get_db)):
+    if (get_settings().APP_ENV or "").lower() == "production":
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Mock OTP registration is disabled in production.",
+        )
     if payload.otp_code != "123456":
         raise HTTPException(status_code=400, detail="Invalid OTP code. Use 123456 for demo verification.")
 

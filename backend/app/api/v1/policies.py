@@ -152,6 +152,8 @@ async def create_policy(
         min_damage_threshold_pct=payload.min_damage_threshold_pct,
         deductible_pct=payload.deductible_pct,
         policy_factor=payload.policy_factor,
+        deductible_scope=payload.deductible_scope,
+        claim_window_days=payload.claim_window_days,
         duration_days=payload.duration_days,
         waiting_period_days=payload.waiting_period_days,
         status=payload.status,

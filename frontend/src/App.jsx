@@ -15,13 +15,13 @@ import MyPoliciesPage from "./pages/farmer/MyPoliciesPage";
 import DamageCalculatorPage from "./pages/farmer/DamageCalculatorPage";
 import FarmerClaimsPage from "./pages/farmer/FarmerClaimsPage";
 import PaymentsPage from "./pages/farmer/PaymentsPage";
-import ComplaintsPage from "./pages/farmer/ComplaintsPage";
 
 import InsurerDashboard from "./pages/insurer/InsurerDashboard";
 import InsurerClaimsPage from "./pages/insurer/InsurerClaimsPage";
 import FraudAlertsPage from "./pages/insurer/FraudAlertsPage";
 import InsurerPoliciesPage from "./pages/insurer/InsurerPoliciesPage";
 import InsurerFarmersPage from "./pages/insurer/InsurerFarmersPage";
+import AttackSimulatorPage from "./pages/insurer/AttackSimulatorPage";
 
 import AdminOverviewPage from "./pages/admin/AdminOverviewPage";
 import AdminInsurersPage from "./pages/admin/AdminInsurersPage";
@@ -61,7 +61,6 @@ export default function App() {
               <Route path="calculator" element={<DamageCalculatorPage />} />
               <Route path="claims" element={<FarmerClaimsPage />} />
               <Route path="payments" element={<PaymentsPage />} />
-              <Route path="complaints" element={<ComplaintsPage />} />
             </Route>
 
             {/* Insurance Company Portal */}
@@ -80,6 +79,14 @@ export default function App() {
               <Route path="fraud" element={<FraudAlertsPage />} />
               <Route path="policies" element={<InsurerPoliciesPage />} />
               <Route path="farmers" element={<InsurerFarmersPage />} />
+              <Route
+                path="simulator"
+                element={
+                  <ProtectedRoute allowedRoles={["INSURER_ADMIN", "PLATFORM_ADMIN"]}>
+                    <AttackSimulatorPage />
+                  </ProtectedRoute>
+                }
+              />
             </Route>
 
             {/* Platform Admin Portal */}

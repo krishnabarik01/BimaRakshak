@@ -1,17 +1,17 @@
 {
   "brand": "BimaRakshak AI",
-  "tagline": "Unified Crop & Micro-Insurance Intelligence",
+  "tagline": "ClaimSaathi, MicroShield, InsurerShield & CropLoss Intelligence",
   "nav": {
     "dashboard": "Dashboard",
     "farms": "My Farms",
-    "compare": "Browse & Compare Plans",
+    "compare": "MicroShield AI & Plans",
     "myPolicies": "My Policies",
-    "calculator": "Damage AI & Payout",
-    "claims": "Claims & Tracking",
+    "calculator": "Claim Estimator (Indicative)",
+    "claims": "ClaimSaathi AI (Claims)",
     "payments": "Payments & Receipts",
-    "complaints": "Grievances",
-    "insurerClaims": "Claims Queue",
-    "fraudAlerts": "Fraud Alerts",
+    "insurerClaims": "InsurerShield AI Queue",
+    "fraudAlerts": "InsurerShield Alerts",
+    "attackSimulator": "Attack Simulator",
     "policyBuilder": "Policy Products",
     "insuredFarmers": "Farmers Directory",
     "adminInsurers": "Insurance Companies",
@@ -21,7 +21,7 @@
   },
   "auth": {
     "welcome": "Sign in to BimaRakshak AI",
-    "subtitle": "One unified portal for farmers, insurers, investigators, and platform governance.",
+    "subtitle": "Offline-first multilingual portal for farmers, insurers, investigators, and platform governance.",
     "identifier": "Phone Number or Email",
     "password": "Password",
     "signIn": "Sign In",
@@ -36,9 +36,9 @@
     "payoutsReceived": "Payouts Received",
     "quickActions": "Quick Actions",
     "registerFarm": "Register New Farm",
-    "comparePlans": "Compare Crop Plans",
-    "submitClaim": "File Crop Damage Claim",
-    "simulatePayout": "Micro-Insurance Calculator",
+    "comparePlans": "MicroShield AI Plans",
+    "submitClaim": "ClaimSaathi AI: File Claim",
+    "simulatePayout": "Claim Estimator (Indicative)",
     "weatherAlerts": "Weather & Scam Safety Alerts"
   },
   "common": {
@@ -50,6 +50,6 @@
     "exportCsv": "Export CSV",
     "search": "Search...",
     "noData": "No records found",
-    "aiDisclaimer": "AI provides assessment & risk intelligence only. Final decisions rest with authorized Insurer Officers."
+    "aiDisclaimer": "Indicative only. Final decisions rest with authorized Insurer Officers."
   }
 }

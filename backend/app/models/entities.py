@@ -69,6 +69,8 @@ class Farm(Base):
     farm_name: Mapped[str] = mapped_column(Text, nullable=False)
     land_area_acres: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False)
     survey_khasra_no: Mapped[str] = mapped_column(Text, nullable=False)
+    survey_number: Mapped[Optional[str]] = mapped_column(Text)
+    landowner_ref: Mapped[Optional[str]] = mapped_column(Text)
     crop_type: Mapped[str] = mapped_column(Text, nullable=False)
     season: Mapped[str] = mapped_column(Text, nullable=False)
     village: Mapped[str] = mapped_column(Text, nullable=False)
@@ -105,6 +107,8 @@ class Policy(Base):
     min_damage_threshold_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("15.00"))
     deductible_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("5.00"))
     policy_factor: Mapped[Decimal] = mapped_column(Numeric(4, 2), default=Decimal("1.00"))
+    deductible_scope: Mapped[str] = mapped_column(Text, default="PER_POLICY")
+    claim_window_days: Mapped[int] = mapped_column(Integer, default=7)
     duration_days: Mapped[int] = mapped_column(Integer, default=150)
     waiting_period_days: Mapped[int] = mapped_column(Integer, default=14)
     status: Mapped[str] = mapped_column(Text, default="PUBLISHED")
@@ -127,6 +131,8 @@ class FarmerPolicy(Base):
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     end_date: Mapped[date] = mapped_column(Date, nullable=False)
     payment_reference: Mapped[str] = mapped_column(Text, nullable=False)
+    total_approved: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"))
+    total_paid: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"))
     status: Mapped[str] = mapped_column(Text, default="ACTIVE")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -181,6 +187,7 @@ class ClaimEvidence(Base):
     file_url: Mapped[str] = mapped_column(Text, nullable=False)
     storage_path: Mapped[Optional[str]] = mapped_column(Text)
     sha256_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    phash: Mapped[Optional[str]] = mapped_column(Text)
     is_duplicate_hash: Mapped[bool] = mapped_column(Boolean, default=False)
     exif_metadata: Mapped[dict] = mapped_column(JSONB, default=dict)
     green_pixel_ratio: Mapped[Optional[Decimal]] = mapped_column(Numeric(5, 4))
@@ -260,6 +267,8 @@ class AuditLog(Base):
     entity_id: Mapped[str] = mapped_column(Text, nullable=False)
     details: Mapped[dict] = mapped_column(JSONB, default=dict)
     ip_address: Mapped[Optional[str]] = mapped_column(Text)
+    prev_hash: Mapped[Optional[str]] = mapped_column(Text)
+    hash: Mapped[Optional[str]] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

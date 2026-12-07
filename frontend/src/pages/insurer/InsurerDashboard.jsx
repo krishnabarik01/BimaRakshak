@@ -142,6 +142,57 @@ export default function InsurerDashboard() {
           </ResponsiveContainer>
         </div>
       </div>
+
+      {/* InsurerShield AI Fairness Panel */}
+      {data?.fairness && (
+        <div className="rounded-2xl bg-white border border-slate-200 p-5 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                InsurerShield AI — Algorithmic Fairness & Disparity Monitor
+              </h2>
+              <p className="text-xs text-slate-500">{data.fairness.advisory}</p>
+            </div>
+            <span
+              className={`px-3 py-1 rounded-full text-xs font-bold border ${
+                Number(data.fairness.max_flag_gap_pct || 0) >= 30
+                  ? "bg-amber-50 text-amber-800 border-amber-300"
+                  : "bg-emerald-50 text-emerald-700 border-emerald-200"
+              }`}
+            >
+              Max Flag-Rate Gap: {data.fairness.max_flag_gap_pct ?? 0}%
+            </span>
+          </div>
+
+          <div className="grid md:grid-cols-3 gap-4 text-xs">
+            {[
+              { title: "By District", rows: data.fairness.by_district || [] },
+              { title: "By Crop Type", rows: data.fairness.by_crop || [] },
+              { title: "By Farm-Size Bucket", rows: data.fairness.by_farm_size || [] },
+            ].map((panel) => (
+              <div key={panel.title} className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+                <h3 className="font-bold text-slate-800">{panel.title}</h3>
+                {panel.rows.length === 0 ? (
+                  <p className="text-slate-400">No claims data</p>
+                ) : (
+                  <div className="space-y-1.5 tabular-nums">
+                    {panel.rows.map((r) => (
+                      <div key={r.group} className="flex items-center justify-between gap-2 bg-white rounded-lg px-2.5 py-1.5 border border-slate-200/70">
+                        <span className="font-medium text-slate-700 truncate">
+                          {r.group} ({r.claim_count})
+                        </span>
+                        <span className="text-slate-600 shrink-0">
+                          Flag <strong>{r.flag_rate_pct}%</strong> · Avg {r.avg_risk_score}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

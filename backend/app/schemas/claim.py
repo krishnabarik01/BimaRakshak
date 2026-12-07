@@ -12,6 +12,7 @@ class ClaimEvidenceOut(BaseModel):
     file_type: str
     file_url: str
     sha256_hash: str
+    phash: Optional[str] = None
     is_duplicate_hash: bool
     exif_metadata: Dict[str, Any] = Field(default_factory=dict)
     green_pixel_ratio: Optional[Decimal] = None
@@ -69,6 +70,14 @@ class ClaimOut(BaseModel):
     crop_type: Optional[str] = None
     policy_name: Optional[str] = None
     sum_insured: Optional[Decimal] = None
+    total_approved: Decimal = Decimal("0.00")
+    total_paid: Decimal = Decimal("0.00")
+    remaining_sum_insured: Optional[Decimal] = None
+    damage_compensated_pct: Decimal = Decimal("0.00")
+    policy_valid_till: Optional[date] = None
+    policy_status: Optional[str] = None
+    deductible_scope: Optional[str] = "PER_POLICY"
+    deductible_already_applied: bool = False
     insurer_id: UUID
     insurer_name: Optional[str] = None
     damage_cause: str
@@ -87,6 +96,12 @@ class ClaimOut(BaseModel):
     fraud_score: Decimal
     fraud_risk_level: str
     fraud_reasons: List[Dict[str, Any]] = Field(default_factory=list)
+    fraud_hard_rules: List[Dict[str, Any]] = Field(default_factory=list)
+    fraud_model_contributions: List[Dict[str, Any]] = Field(default_factory=list)
+    fraud_model_notice: str = "Prototype model trained on synthetic data. Advisory only."
+    fast_track_eligible: bool = False
+    sla_hours_remaining: Optional[int] = None
+    land_area_acres: Optional[Decimal] = None
     weather_snapshot: Optional[Dict[str, Any]] = None
     ndvi_score: Optional[Decimal] = None
     assigned_investigator_id: Optional[UUID] = None

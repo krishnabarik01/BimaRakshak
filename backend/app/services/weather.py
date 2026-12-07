@@ -1,57 +1,38 @@
-import hashlib
-from typing import Any, Dict, Optional
+from datetime import date, timedelta
+from typing import Any, Dict, Optional, Tuple
 import httpx
 
 from app.core.config import get_settings
 
-settings = get_settings()
+# In-memory cache keyed by (rounded_lat, rounded_lon, end_date_iso)
+_WEATHER_CACHE: Dict[Tuple[float, float, str], Dict[str, Any]] = {}
 
 
-def _deterministic_fallback_weather(
-    latitude: float,
-    longitude: float,
-    damage_cause: Optional[str] = None,
-) -> Dict[str, Any]:
-    seed_bytes = hashlib.sha256(f"{latitude:.3f},{longitude:.3f}".encode()).digest()
-    base_temp = 27.0 + (seed_bytes[0] % 11)
-    base_rain = float(seed_bytes[1] % 35)
-    base_wind = 12.0 + (seed_bytes[2] % 22)
-    humidity = 58 + (seed_bytes[3] % 32)
+def clear_weather_cache() -> None:
+    _WEATHER_CACHE.clear()
 
-    cause = (damage_cause or "").upper()
-    if cause in ("FLOOD", "CYCLONE", "UNSEASONAL_RAIN"):
-        base_rain = max(base_rain, 82.5)
-        base_wind = max(base_wind, 54.0 if cause == "CYCLONE" else 34.0)
-        humidity = max(humidity, 86)
-        alert = f"Heavy rainfall & gust alert ({base_rain:.1f} mm/day)"
-    elif cause == "DROUGHT":
-        base_temp = max(base_temp, 39.4)
-        base_rain = 0.8
-        humidity = 24
-        alert = "Dry spell & heat stress advisory"
-    elif cause == "HAILSTORM":
-        base_rain = max(base_rain, 46.0)
-        base_wind = max(base_wind, 48.0)
-        alert = "Convective storm & hail risk advisory"
-    else:
-        alert = "Normal seasonal agro-meteorological conditions"
 
+def _unavailable_weather(latitude: float, longitude: float, end_date: date) -> Dict[str, Any]:
     return {
-        "source": "agro-weather-fallback",
+        "source": "unavailable",
         "latitude": round(latitude, 4),
         "longitude": round(longitude, 4),
-        "temperature_c": round(base_temp, 1),
-        "rainfall_mm_7d": round(base_rain, 1),
-        "windspeed_kmh": round(base_wind, 1),
-        "humidity_pct": humidity,
-        "advisory": alert,
+        "end_date": end_date.isoformat(),
+        "temperature_c": None,
+        "rainfall_mm_7d": None,
+        "windspeed_kmh": None,
+        "humidity_pct": None,
+        "severity_score": None,
+        "advisory": "Weather unverified — meteorological telemetry unavailable",
     }
 
 
-def compute_weather_severity_score(weather: Dict[str, Any], damage_cause: Optional[str] = None) -> float:
-    rain = float(weather.get("rainfall_mm_7d", 10.0))
-    wind = float(weather.get("windspeed_kmh", 15.0))
-    temp = float(weather.get("temperature_c", 30.0))
+def compute_weather_severity_score(weather: Dict[str, Any], damage_cause: Optional[str] = None) -> Optional[float]:
+    if weather.get("source") == "unavailable" or weather.get("rainfall_mm_7d") is None:
+        return None
+    rain = float(weather.get("rainfall_mm_7d", 0.0))
+    wind = float(weather.get("windspeed_kmh", 0.0))
+    temp = float(weather.get("temperature_c", 28.0))
     cause = (damage_cause or "").upper()
 
     if cause in ("FLOOD", "UNSEASONAL_RAIN"):
@@ -67,60 +48,143 @@ def compute_weather_severity_score(weather: Dict[str, Any], damage_cause: Option
     else:
         rain_anomaly = max(0.0, min(1.0, rain / 120.0))
         heat_anomaly = max(0.0, min(1.0, (temp - 34.0) / 12.0))
-        score = max(0.22, min(0.85, 0.5 * rain_anomaly + 0.5 * heat_anomaly))
+        score = max(0.15, min(0.85, 0.5 * rain_anomaly + 0.5 * heat_anomaly))
 
     return round(max(0.05, min(0.98, score)), 3)
+
+
+def _extract_daily_metrics(payload: Dict[str, Any], target_end: date) -> Optional[Dict[str, Any]]:
+    daily = payload.get("daily") or {}
+    times = daily.get("time") or []
+    rain_raw = daily.get("precipitation_sum") or []
+    wind_raw = daily.get("wind_speed_10m_max") or daily.get("windspeed_10m_max") or []
+    temp_raw = daily.get("temperature_2m_max") or []
+
+    if not times or not rain_raw:
+        return None
+
+    start_win = target_end - timedelta(days=6)
+    rains, winds, temps = [], [], []
+    for idx, t_str in enumerate(times):
+        try:
+            d = date.fromisoformat(str(t_str)[:10])
+        except ValueError:
+            continue
+        if start_win <= d <= target_end:
+            if idx < len(rain_raw) and rain_raw[idx] is not None:
+                rains.append(float(rain_raw[idx]))
+            if idx < len(wind_raw) and wind_raw[idx] is not None:
+                winds.append(float(wind_raw[idx]))
+            if idx < len(temp_raw) and temp_raw[idx] is not None:
+                temps.append(float(temp_raw[idx]))
+
+    if not rains:
+        # Fallback if date window didn't intersect but non-null observations exist
+        rains = [float(x) for x in rain_raw[-7:] if x is not None]
+        winds = [float(x) for x in wind_raw[-7:] if x is not None]
+        temps = [float(x) for x in temp_raw[-7:] if x is not None]
+
+    if not rains and not temps:
+        return None
+
+    rain_sum = round(sum(rains), 1) if rains else 0.0
+    wind_max = round(max(winds), 1) if winds else 0.0
+    temp_max = round(max(temps), 1) if temps else 28.0
+    return {
+        "temperature_c": temp_max,
+        "rainfall_mm_7d": rain_sum,
+        "windspeed_kmh": wind_max,
+        "humidity_pct": 78 if rain_sum > 25 else 54,
+        "advisory": (
+            f"Elevated 7-day rainfall ({rain_sum:.1f} mm)"
+            if rain_sum > 50
+            else f"Severe wind advisory ({wind_max:.1f} km/h)"
+            if wind_max > 45
+            else "Normal observed weather conditions"
+        ),
+    }
 
 
 async def fetch_weather_snapshot(
     latitude: float,
     longitude: float,
     damage_cause: Optional[str] = None,
+    incident_date: Optional[date] = None,
 ) -> Dict[str, Any]:
-    """Fetch live Open-Meteo telemetry with deterministic agro-fallback."""
-    params = {
-        "latitude": latitude,
-        "longitude": longitude,
-        "current_weather": "true",
-        "daily": "precipitation_sum,windspeed_10m_max,temperature_2m_max",
-        "timezone": "Asia/Kolkata",
-        "forecast_days": 3,
+    """
+    Fetch 7-day weather telemetry ending on incident_date via Open-Meteo Archive API
+    (or Forecast API with past_days for recent dates). Never fabricates weather.
+    """
+    settings = get_settings()
+    target_end = min(incident_date or date.today(), date.today())
+    cache_key = (round(float(latitude), 3), round(float(longitude), 3), target_end.isoformat())
+
+    if cache_key in _WEATHER_CACHE:
+        cached = dict(_WEATHER_CACHE[cache_key])
+        cached["severity_score"] = compute_weather_severity_score(cached, damage_cause)
+        return cached
+
+    start_date = target_end - timedelta(days=6)
+    is_recent = target_end >= (date.today() - timedelta(days=2))
+    metrics: Optional[Dict[str, Any]] = None
+    source_name = "unavailable"
+
+    async with httpx.AsyncClient(timeout=4.0) as client:
+        # 1. Try Open-Meteo Archive API for historical dates (or as first source if > 2 days old)
+        if not is_recent:
+            try:
+                resp = await client.get(
+                    settings.OPEN_METEO_ARCHIVE_URL,
+                    params={
+                        "latitude": latitude,
+                        "longitude": longitude,
+                        "start_date": start_date.isoformat(),
+                        "end_date": target_end.isoformat(),
+                        "daily": "precipitation_sum,wind_speed_10m_max,temperature_2m_max",
+                        "timezone": "Asia/Kolkata",
+                    },
+                )
+                if resp.status_code == 200:
+                    parsed = _extract_daily_metrics(resp.json(), target_end)
+                    if parsed:
+                        metrics = parsed
+                        source_name = "open-meteo-archive"
+            except Exception:
+                metrics = None
+
+        # 2. For recent dates where archive lags, or if archive failed, try Forecast API with past_days
+        if metrics is None and (date.today() - target_end).days <= 90:
+            try:
+                past_days = min(92, max(7, (date.today() - start_date).days + 1))
+                resp = await client.get(
+                    settings.OPEN_METEO_BASE_URL,
+                    params={
+                        "latitude": latitude,
+                        "longitude": longitude,
+                        "past_days": past_days,
+                        "forecast_days": 1,
+                        "daily": "precipitation_sum,wind_speed_10m_max,temperature_2m_max",
+                        "timezone": "Asia/Kolkata",
+                    },
+                )
+                if resp.status_code == 200:
+                    parsed = _extract_daily_metrics(resp.json(), target_end)
+                    if parsed:
+                        metrics = parsed
+                        source_name = "open-meteo-forecast"
+            except Exception:
+                metrics = None
+
+    if metrics is None:
+        return _unavailable_weather(latitude, longitude, target_end)
+
+    snapshot = {
+        "source": source_name,
+        "latitude": round(latitude, 4),
+        "longitude": round(longitude, 4),
+        "end_date": target_end.isoformat(),
+        **metrics,
     }
-    try:
-        async with httpx.AsyncClient(timeout=3.5) as client:
-            resp = await client.get(settings.OPEN_METEO_BASE_URL, params=params)
-            if resp.status_code == 200:
-                payload = resp.json()
-                current = payload.get("current_weather", {})
-                daily = payload.get("daily", {})
-                rain_list = daily.get("precipitation_sum") or [0.0]
-                wind_list = daily.get("windspeed_10m_max") or [current.get("windspeed", 12.0)]
-                temp_list = daily.get("temperature_2m_max") or [current.get("temperature", 29.0)]
-
-                rain_sum = round(sum(float(x or 0) for x in rain_list) * 2.1, 1)
-                wind_max = round(max(float(x or 0) for x in wind_list), 1)
-                temp_max = round(max(float(x or 0) for x in temp_list), 1)
-                snapshot = {
-                    "source": "open-meteo-live",
-                    "latitude": round(latitude, 4),
-                    "longitude": round(longitude, 4),
-                    "temperature_c": temp_max,
-                    "rainfall_mm_7d": rain_sum,
-                    "windspeed_kmh": wind_max,
-                    "humidity_pct": 78 if rain_sum > 25 else 54,
-                    "advisory": (
-                        "Elevated rainfall risk detected"
-                        if rain_sum > 50
-                        else "Severe wind advisory"
-                        if wind_max > 45
-                        else "Normal live weather conditions"
-                    ),
-                }
-                snapshot["severity_score"] = compute_weather_severity_score(snapshot, damage_cause)
-                return snapshot
-    except Exception:
-        pass
-
-    fallback = _deterministic_fallback_weather(latitude, longitude, damage_cause)
-    fallback["severity_score"] = compute_weather_severity_score(fallback, damage_cause)
-    return fallback
+    _WEATHER_CACHE[cache_key] = dict(snapshot)
+    snapshot["severity_score"] = compute_weather_severity_score(snapshot, damage_cause)
+    return snapshot

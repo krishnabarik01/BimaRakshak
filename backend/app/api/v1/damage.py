@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, Upl
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_roles
 from app.db.session import get_db
 from app.models.entities import Claim, Farm, User
 from app.schemas.damage import (
@@ -32,6 +32,9 @@ async def assess_crop_damage(
     deductible_pct: float = Form(default=5.0),
     policy_factor: float = Form(default=1.0),
     images: List[UploadFile] = File(default=[]),
+    current_user: User = Depends(
+        require_roles("FARMER", "INSURER_OFFICER", "INSURER_ADMIN", "INVESTIGATOR", "PLATFORM_ADMIN")
+    ),
 ):
     image_bytes_list: List[bytes] = []
     for img in images:
@@ -65,6 +68,9 @@ async def assess_crop_damage_pdf(
     deductible_pct: float = Form(default=5.0),
     policy_factor: float = Form(default=1.0),
     images: List[UploadFile] = File(default=[]),
+    current_user: User = Depends(
+        require_roles("FARMER", "INSURER_OFFICER", "INSURER_ADMIN", "INVESTIGATOR", "PLATFORM_ADMIN")
+    ),
 ):
     image_bytes_list: List[bytes] = []
     for img in images:
@@ -93,8 +99,8 @@ async def assess_crop_damage_pdf(
             ("Coordinates:", f"{latitude:.4f}, {longitude:.4f}"),
             ("Estimated Damage:", f"{assessment.estimated_damage_pct:.2f}% (Confidence {assessment.confidence * 100:.0f}%)"),
             ("Image Analysis:", f"{assessment.breakdown.image_damage_pct:.1f}% (Green Ratio {assessment.breakdown.green_pixel_ratio:.3f})"),
-            ("NDVI Satellite Score:", f"{assessment.breakdown.ndvi_score:.3f} (NDVI Loss {assessment.breakdown.ndvi_damage_pct:.1f}%)"),
-            ("Weather Severity:", f"{assessment.breakdown.weather_severity_score:.2f} ({weather.get('advisory', '')})"),
+            ("NDVI Satellite Score:", f"{assessment.breakdown.ndvi_score} ({assessment.ndvi_source})"),
+            ("Weather Severity:", f"{f'{assessment.breakdown.weather_severity_score:.2f}' if assessment.breakdown.weather_severity_score is not None else 'Weather unverified'} ({weather.get('advisory', '')})"),
             ("Recommended Payout:", f"INR {payout_amt:,.2f} (on Sum Insured INR {sum_insured:,.0f})"),
             ("Governance:", "AI recommendation only; final approval by Insurer Officer."),
         ],
@@ -107,13 +113,21 @@ async def assess_crop_damage_pdf(
 
 
 @router.post("/simulate-payout", response_model=PayoutCalculationResponse)
-async def simulate_payout(payload: PayoutSimulateRequest):
+async def simulate_payout(
+    payload: PayoutSimulateRequest,
+    current_user: User = Depends(
+        require_roles("FARMER", "INSURER_OFFICER", "INSURER_ADMIN", "INVESTIGATOR", "PLATFORM_ADMIN")
+    ),
+):
     return calculate_partial_damage_payout(
         sum_insured=payload.sum_insured,
         assessed_damage_pct=payload.assessed_damage_pct,
         min_damage_threshold_pct=payload.min_damage_threshold_pct,
         deductible_pct=payload.deductible_pct,
         policy_factor=payload.policy_factor,
+        remaining_sum_insured=payload.remaining_sum_insured,
+        deductible_scope=payload.deductible_scope,
+        deductible_already_applied=payload.deductible_already_applied,
     )
 
 

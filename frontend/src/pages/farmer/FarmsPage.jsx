@@ -32,6 +32,7 @@ export default function FarmsPage() {
     longitude: 86.1108,
     irrigation_type: "Canal & Rainfed",
     soil_type: "Alluvial",
+    landowner_ref: "",
   });
 
   const loadFarms = () => {
@@ -139,6 +140,15 @@ export default function FarmsPage() {
                   value={form.survey_khasra_no}
                   onChange={(e) => setForm({ ...form, survey_khasra_no: e.target.value })}
                   placeholder="e.g. KH-402/3"
+                  className="w-full h-12 rounded-xl border border-slate-300 px-3.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Landowner / RoR Ref (Optional)</label>
+                <input
+                  value={form.landowner_ref}
+                  onChange={(e) => setForm({ ...form, landowner_ref: e.target.value })}
+                  placeholder="e.g. RoR-2026-OD-918"
                   className="w-full h-12 rounded-xl border border-slate-300 px-3.5 text-sm"
                 />
               </div>

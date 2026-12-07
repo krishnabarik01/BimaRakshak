@@ -18,6 +18,7 @@ class FarmCreate(BaseModel):
     longitude: float = Field(..., ge=-180, le=180)
     irrigation_type: str = "Rainfed"
     soil_type: str = "Alluvial"
+    landowner_ref: Optional[str] = Field(default=None, max_length=120)
 
 
 class FarmOut(BaseModel):
@@ -26,6 +27,8 @@ class FarmOut(BaseModel):
     farm_name: str
     land_area_acres: Decimal
     survey_khasra_no: str
+    survey_number: Optional[str] = None
+    landowner_ref: Optional[str] = None
     crop_type: str
     season: str
     village: str

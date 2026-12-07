@@ -22,7 +22,10 @@ export default function FraudAlertsPage() {
           AI Fraud Alerts Queue
         </h1>
         <p className="text-sm text-slate-500">
-          Suspicious claims ranked by XGBoost + Isolation Forest anomaly risk score with plain-language explanations.
+          Suspicious claims ranked by XGBoost + Isolation Forest anomaly risk score with per-claim SHAP explanations.
+        </p>
+        <p className="text-xs text-slate-400 italic mt-0.5">
+          Prototype model trained on synthetic data. Advisory only.
         </p>
       </div>
 

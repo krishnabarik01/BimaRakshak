@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,12 +12,23 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if not (settings.JWT_SECRET or "").strip():
+        raise RuntimeError("JWT_SECRET environment variable must be set before starting the server.")
+    if (settings.APP_ENV or "").lower() == "production" and len(settings.JWT_SECRET.strip()) < 16:
+        raise RuntimeError("JWT_SECRET must be at least 16 characters in production.")
+    yield
+
+
 app = FastAPI(
     title=settings.APP_NAME,
     version="1.0.0",
     description="Unified Crop Insurance, Micro-Insurance & AI-Powered Claims Intelligence Platform",
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan,
 )
 
 app.add_middleware(

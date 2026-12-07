@@ -1,12 +1,24 @@
 import React, { useEffect, useState } from "react";
-import { Activity, Building2, FileText, ShieldAlert, Users } from "lucide-react";
+import { Activity, Building2, CheckCircle2, FileText, ShieldAlert, ShieldCheck, Users } from "lucide-react";
 import { api } from "../../services/api";
 import { KPICard, SkeletonCards } from "../../components/UI";
 
 export default function AdminOverviewPage() {
   const [overview, setOverview] = useState(null);
   const [logs, setLogs] = useState([]);
+  const [chainStatus, setChainStatus] = useState(null);
+  const [verifying, setVerifying] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  const verifyChain = async () => {
+    setVerifying(true);
+    try {
+      const res = await api.get("/admin/audit-logs/verify");
+      setChainStatus(res.data);
+    } finally {
+      setVerifying(false);
+    }
+  };
 
   useEffect(() => {
     Promise.all([api.get("/admin/overview"), api.get("/admin/audit-logs")])
@@ -67,9 +79,38 @@ export default function AdminOverviewPage() {
       </div>
 
       <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-xs">
-        <div className="px-5 py-4 border-b border-slate-200">
-          <h2 className="text-base font-bold text-slate-900">Recent Platform Audit Logs</h2>
+        <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-bold text-slate-900">Tamper-Evident Platform Audit Logs</h2>
+          <button
+            type="button"
+            disabled={verifying}
+            onClick={verifyChain}
+            className="h-9 px-3.5 rounded-xl bg-forest-900 text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-forest-800 disabled:opacity-50"
+          >
+            <ShieldCheck className="h-4 w-4" />
+            <span>{verifying ? "Verifying SHA-256 Chain..." : "Verify Audit Chain"}</span>
+          </button>
         </div>
+        {chainStatus && (
+          <div
+            className={`px-5 py-3 border-b text-xs font-semibold flex items-center justify-between ${
+              chainStatus.intact
+                ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                : "bg-rose-50 border-rose-200 text-rose-900"
+            }`}
+          >
+            <span className="inline-flex items-center gap-2">
+              {chainStatus.intact ? <CheckCircle2 className="h-4 w-4" /> : <ShieldAlert className="h-4 w-4" />}
+              {chainStatus.status} ({chainStatus.total_checked} hash-chained record(s) verified
+              {chainStatus.legacy_unhashed > 0 ? `, ${chainStatus.legacy_unhashed} legacy pre-chain` : ""})
+            </span>
+            {!chainStatus.intact && (
+              <span className="font-mono">
+                First broken: {chainStatus.first_broken_id} — {chainStatus.first_broken_reason}
+              </span>
+            )}
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 uppercase text-slate-500">

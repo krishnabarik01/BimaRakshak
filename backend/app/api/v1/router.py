@@ -5,7 +5,6 @@ from app.api.v1 import (
     auth,
     chatbot,
     claims,
-    complaints,
     damage,
     farmers,
     farms,
@@ -24,7 +23,6 @@ api_v1_router.include_router(policies.router)
 api_v1_router.include_router(claims.router)
 api_v1_router.include_router(damage.router)
 api_v1_router.include_router(fraud.router)
-api_v1_router.include_router(complaints.router)
 api_v1_router.include_router(insurers.router)
 api_v1_router.include_router(admin.router)
 api_v1_router.include_router(notifications.router)

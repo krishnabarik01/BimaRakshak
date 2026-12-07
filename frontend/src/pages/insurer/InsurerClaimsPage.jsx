@@ -8,6 +8,7 @@ import {
   YAxis,
 } from "recharts";
 import {
+  AlertTriangle,
   CheckCircle2,
   Download,
   Eye,
@@ -72,7 +73,7 @@ export default function InsurerClaimsPage() {
 
   const openClaim = (claim) => {
     setSelected(claim);
-    setApprovedPayout(String(claim.recommended_payout ?? claim.claimed_amount ?? 0));
+    setApprovedPayout("");
     setDecisionReason("");
     setInvNotes(claim.investigation_notes || "");
   };
@@ -171,7 +172,7 @@ export default function InsurerClaimsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-display font-bold text-slate-900">
-            Claims Workbench & Officer Triage
+            InsurerShield AI — Claims Workbench & Officer Triage
           </h1>
           <p className="text-sm text-slate-500">
             AI recommends damage % and fraud score; human officers hold sole authority to approve or reject.
@@ -264,6 +265,20 @@ export default function InsurerClaimsPage() {
                     <td className="px-4 py-3.5">
                       <span className="font-mono font-bold text-slate-900">{c.claim_number}</span>
                       <div className="text-[11px] text-slate-400">{c.incident_date}</div>
+                      {c.fast_track_eligible && (
+                        <div className="flex flex-wrap items-center gap-1 mt-1">
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                            Fast-track eligible
+                          </span>
+                          {c.sla_hours_remaining !== null && c.sla_hours_remaining !== undefined && (
+                            <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 font-semibold text-[10px] tabular-nums">
+                              {c.sla_hours_remaining >= 0
+                                ? `SLA: ${c.sla_hours_remaining}h left`
+                                : `SLA: +${Math.abs(c.sla_hours_remaining)}h overdue`}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3.5">
                       <div className="font-semibold text-slate-900">{c.farmer_name}</div>
@@ -324,18 +339,29 @@ export default function InsurerClaimsPage() {
                 <span className="block text-slate-500">{selected.crop_type} · {selected.village}</span>
               </div>
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-                <span className="text-slate-400 block">Claimed vs Assessed</span>
+                <span className="text-slate-400 block">Claimed vs Assessed (This Event)</span>
                 <span className="font-bold text-slate-900 tabular-nums">
                   {selected.claimed_damage_pct}% vs {selected.assessed_damage_pct ?? "—"}%
                 </span>
-                <span className="block text-slate-500">NDVI: {selected.ndvi_score ?? "—"}</span>
+                <span className="block text-slate-500">
+                  Damage already compensated: {Number(selected.damage_compensated_pct ?? 0).toFixed(1)}%
+                  {selected.damage_assessment_json?.ndvi_is_simulated !== false && " · NDVI: SIMULATED (demo)"}
+                </span>
               </div>
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-                <span className="text-slate-400 block">AI Recommended Payout</span>
+                <span className="text-slate-400 block">CropLoss Advisory Range</span>
                 <span className="font-bold text-forest-900 text-sm tabular-nums">
-                  {formatINR(selected.recommended_payout)}
+                  {selected.damage_assessment_json?.payout_estimate?.indicative_min_payout != null
+                    ? `${formatINR(selected.damage_assessment_json.payout_estimate.indicative_min_payout)} – ${formatINR(selected.damage_assessment_json.payout_estimate.indicative_max_payout)}`
+                    : formatINR(selected.recommended_payout)}
                 </span>
-                <span className="block text-slate-500">Sum Insured: {formatINR(selected.sum_insured)}</span>
+                <span className="block text-slate-500">Remaining: {formatINR(selected.remaining_sum_insured ?? selected.sum_insured)}</span>
+                {selected.fast_track_eligible && (
+                  <span className="inline-block mt-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                    MicroShield Fast-track eligible
+                    {selected.sla_hours_remaining != null ? ` · SLA ${selected.sla_hours_remaining}h` : ""}
+                  </span>
+                )}
               </div>
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
                 <span className="text-slate-400 block">Fraud Score & Status</span>
@@ -346,39 +372,120 @@ export default function InsurerClaimsPage() {
               </div>
             </div>
 
-            {/* AI Fraud Explainability Horizontal BarChart */}
-            <div className="rounded-2xl border border-slate-200 p-4 space-y-3">
-              <h3 className="text-sm font-bold text-slate-900">
-                XGBoost + Isolation Forest Risk Explainability
-              </h3>
-              {selected.fraud_reasons?.length > 0 && (
-                <div className="h-44">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      layout="vertical"
-                      data={selected.fraud_reasons}
-                      margin={{ left: 20, right: 20 }}
-                    >
-                      <XAxis type="number" tick={{ fontSize: 10 }} />
-                      <YAxis
-                        type="category"
-                        dataKey="label"
-                        width={170}
-                        tick={{ fontSize: 10 }}
-                      />
-                      <Tooltip />
-                      <Bar dataKey="impact_score" fill="#d97706" radius={[0, 4, 4, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
+            {/* Policy Sum Insured Ledger Card */}
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">Policy Sum Insured Ledger</h3>
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="text-slate-500">Valid till {selected.policy_valid_till || "—"}</span>
+                  {selected.policy_status && <StatusBadge status={selected.policy_status} />}
                 </div>
-              )}
-              <div className="space-y-1.5 text-xs">
-                {(selected.fraud_reasons || []).map((r, i) => (
-                  <div key={i} className="rounded-lg bg-slate-50 px-3 py-2 text-slate-700">
-                    <strong>{r.label}</strong>: {r.explanation}
-                  </div>
-                ))}
               </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs tabular-nums">
+                <div className="rounded-xl bg-white border border-slate-200 p-2.5">
+                  <span className="text-slate-400 block">Sum Insured</span>
+                  <span className="font-bold text-slate-900 text-sm">{formatINR(selected.sum_insured)}</span>
+                </div>
+                <div className="rounded-xl bg-white border border-slate-200 p-2.5">
+                  <span className="text-slate-400 block">Already Paid</span>
+                  <span className="font-bold text-emerald-700 text-sm">{formatINR(selected.total_paid ?? 0)}</span>
+                </div>
+                <div className="rounded-xl bg-white border border-slate-200 p-2.5">
+                  <span className="text-slate-400 block">Remaining Cover</span>
+                  <span className="font-bold text-forest-900 text-sm">
+                    {formatINR(selected.remaining_sum_insured ?? selected.sum_insured)}
+                  </span>
+                </div>
+                <div className="rounded-xl bg-white border border-slate-200 p-2.5">
+                  <span className="text-slate-400 block">Damage Already Compensated</span>
+                  <span className="font-bold text-amber-700 text-sm">
+                    {Number(selected.damage_compensated_pct ?? 0).toFixed(1)}%
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* AI Fraud Explainability: Hard Rule Flags + SHAP Model Contributions */}
+            <div className="rounded-2xl border border-slate-200 p-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">
+                  InsurerShield AI — Fraud & Anomaly Explainability
+                </h3>
+                <span className="text-[11px] text-slate-500">
+                  {selected.fraud_model_notice || "Prototype model trained on synthetic data. Advisory only."}
+                </span>
+              </div>
+
+              {/* Section 1: Hard Rule Flags */}
+              <div className="space-y-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-rose-700">
+                  Hard Rule Flags
+                </p>
+                {(selected.fraud_hard_rules || []).length > 0 ? (
+                  <div className="space-y-1.5 text-xs">
+                    {selected.fraud_hard_rules.map((r, i) => (
+                      <div key={i} className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-rose-900">
+                        <strong>{r.label}</strong>: {r.explanation}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                    No hard rule violations triggered.
+                  </p>
+                )}
+              </div>
+
+              {/* Section 2: Model Contributions (SHAP) */}
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                  Model Contributions (Per-Claim SHAP Values)
+                </p>
+                {(selected.fraud_model_contributions || selected.fraud_reasons || []).length > 0 && (
+                  <div className="h-44">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        layout="vertical"
+                        data={selected.fraud_model_contributions?.length > 0 ? selected.fraud_model_contributions : selected.fraud_reasons}
+                        margin={{ left: 20, right: 20 }}
+                      >
+                        <XAxis type="number" tick={{ fontSize: 10 }} />
+                        <YAxis
+                          type="category"
+                          dataKey="label"
+                          width={175}
+                          tick={{ fontSize: 10 }}
+                        />
+                        <Tooltip />
+                        <Bar dataKey="impact_score" fill="#d97706" radius={[0, 4, 4, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+                <div className="space-y-1.5 text-xs">
+                  {(selected.fraud_model_contributions?.length > 0 ? selected.fraud_model_contributions : selected.fraud_reasons || []).map((r, i) => (
+                    <div
+                      key={i}
+                      className={`rounded-lg px-3 py-2 flex items-center justify-between gap-2 ${
+                        r.direction === "DECREASES_RISK"
+                          ? "bg-emerald-50/70 text-emerald-900"
+                          : "bg-slate-50 text-slate-700"
+                      }`}
+                    >
+                      <span>
+                        <strong>{r.label}</strong>: {r.explanation}
+                      </span>
+                      <span className="font-mono text-[11px] font-bold shrink-0">
+                        {Number(r.impact_score) >= 0 ? `+${Number(r.impact_score).toFixed(3)}` : Number(r.impact_score).toFixed(3)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-500 italic pt-1 border-t border-slate-100">
+                Prototype model trained on synthetic data. Advisory only.
+              </p>
             </div>
 
             {/* Field Evidence & Weather */}
@@ -394,15 +501,32 @@ export default function InsurerClaimsPage() {
                         className="w-full h-36 object-cover bg-slate-100"
                       />
                       <div className="p-2.5 text-[11px] space-y-1">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-1.5">
                           <span className="font-semibold truncate">{ev.file_name}</span>
-                          {ev.is_duplicate_hash && (
-                            <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold">
-                              DUPLICATE HASH
-                            </span>
-                          )}
+                          <div className="flex items-center gap-1 shrink-0">
+                            {ev.exif_metadata?.unverified_source && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">
+                                UNVERIFIED SOURCE
+                              </span>
+                            )}
+                            {ev.is_duplicate_hash && (
+                              <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold">
+                                DUPLICATE / NEAR-DUP
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <p className="font-mono text-slate-400 truncate">SHA256: {ev.sha256_hash}</p>
+                        {ev.phash && <p className="font-mono text-slate-400 truncate">pHash: {ev.phash}</p>}
+                        {ev.exif_metadata?.exif_flags?.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-1">
+                            {ev.exif_metadata.exif_flags.map((flag, fi) => (
+                              <span key={fi} className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px]">
+                                {flag}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))
@@ -412,12 +536,35 @@ export default function InsurerClaimsPage() {
               </div>
 
               <div className="rounded-2xl border border-slate-200 p-4 space-y-2 text-xs">
-                <h3 className="text-sm font-bold text-slate-900">Weather & Telemetry Snapshot</h3>
-                <p><strong>Temperature:</strong> {selected.weather_snapshot?.temperature_c ?? "—"} °C</p>
-                <p><strong>7-Day Rainfall:</strong> {selected.weather_snapshot?.rainfall_mm_7d ?? "—"} mm</p>
-                <p><strong>Wind Speed:</strong> {selected.weather_snapshot?.windspeed_kmh ?? "—"} km/h</p>
-                <p><strong>Severity Score:</strong> {selected.weather_snapshot?.severity_score ?? "—"}</p>
-                <p><strong>Advisory:</strong> {selected.weather_snapshot?.advisory ?? "—"}</p>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-slate-900">Weather & Telemetry Snapshot</h3>
+                  {selected.weather_snapshot?.source === "unavailable" || selected.weather_snapshot?.severity_score == null ? (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
+                      Weather unverified
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                      {selected.weather_snapshot?.source}
+                    </span>
+                  )}
+                </div>
+                {selected.weather_snapshot?.source === "unavailable" || selected.weather_snapshot?.severity_score == null ? (
+                  <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+                    Weather unverified — Open-Meteo archive/forecast telemetry was unavailable; weather signal treated as neutral.
+                  </p>
+                ) : (
+                  <>
+                    <p><strong>Temperature:</strong> {selected.weather_snapshot?.temperature_c ?? "—"} °C</p>
+                    <p><strong>7-Day Rainfall:</strong> {selected.weather_snapshot?.rainfall_mm_7d ?? "—"} mm</p>
+                    <p><strong>Wind Speed:</strong> {selected.weather_snapshot?.windspeed_kmh ?? "—"} km/h</p>
+                    <p><strong>Severity Score:</strong> {selected.weather_snapshot?.severity_score ?? "—"}</p>
+                  </>
+                )}
+                <p><strong>Advisory:</strong> {selected.weather_snapshot?.advisory ?? "Weather unverified"}</p>
+                <p className="text-slate-500">
+                  <strong>NDVI ({selected.damage_assessment_json?.ndvi_is_simulated !== false ? "SIMULATED demo" : "Satellite"}):</strong>{" "}
+                  {selected.ndvi_score ?? "—"}
+                </p>
                 <p className="pt-2 border-t border-slate-100 text-slate-600">{selected.description}</p>
               </div>
             </div>
@@ -476,13 +623,20 @@ export default function InsurerClaimsPage() {
                     <div className="grid sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Approved Payout (INR)
+                          Approved Payout (INR) — Max {formatINR(selected.remaining_sum_insured ?? selected.sum_insured)}
                         </label>
                         <input
                           type="number"
+                          step="0.01"
+                          required
+                          placeholder={`Enter <= ${formatINR(selected.remaining_sum_insured ?? selected.sum_insured)}`}
                           value={approvedPayout}
                           onChange={(e) => setApprovedPayout(e.target.value)}
-                          className="w-full h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm tabular-nums"
+                          className={`w-full h-10 rounded-xl border bg-white px-3 text-sm tabular-nums ${
+                            Number(approvedPayout || 0) > Number(selected.remaining_sum_insured ?? selected.sum_insured ?? 0)
+                              ? "border-rose-500 ring-2 ring-rose-500/20"
+                              : "border-slate-300"
+                          }`}
                         />
                       </div>
                       <div>
@@ -497,12 +651,25 @@ export default function InsurerClaimsPage() {
                         />
                       </div>
                     </div>
+                    {Number(approvedPayout || 0) > Number(selected.remaining_sum_insured ?? selected.sum_insured ?? 0) && (
+                      <div className="rounded-xl bg-rose-50 border border-rose-300 px-3 py-2 text-xs font-semibold text-rose-800 flex items-center gap-2">
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+                        <span>
+                          Approved payout ({formatINR(approvedPayout)}) exceeds remaining sum insured (
+                          {formatINR(selected.remaining_sum_insured ?? selected.sum_insured ?? 0)}). Reduce amount to approve.
+                        </span>
+                      </div>
+                    )}
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
-                        disabled={acting}
+                        disabled={
+                          acting ||
+                          Number(approvedPayout || 0) <= 0 ||
+                          Number(approvedPayout || 0) > Number(selected.remaining_sum_insured ?? selected.sum_insured ?? 0)
+                        }
                         onClick={() => handleDecision("APPROVED")}
-                        className="h-10 px-4 rounded-xl bg-forest-900 text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-forest-800"
+                        className="h-10 px-4 rounded-xl bg-forest-900 text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-forest-800 disabled:opacity-45 disabled:cursor-not-allowed"
                       >
                         <CheckCircle2 className="h-4 w-4" /> Approve Claim
                       </button>

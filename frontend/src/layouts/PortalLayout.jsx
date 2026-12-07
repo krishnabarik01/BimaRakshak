@@ -33,7 +33,6 @@ const NAV_BY_PORTAL = {
     { to: "/farmer/calculator", labelKey: "nav.calculator", icon: Calculator },
     { to: "/farmer/claims", labelKey: "nav.claims", icon: ClipboardCheck },
     { to: "/farmer/payments", labelKey: "nav.payments", icon: CreditCard },
-    { to: "/farmer/complaints", labelKey: "nav.complaints", icon: MessageSquareWarning },
   ],
   insurer: [
     { to: "/insurer", labelKey: "nav.dashboard", icon: LayoutDashboard, end: true },
@@ -41,6 +40,7 @@ const NAV_BY_PORTAL = {
     { to: "/insurer/fraud", labelKey: "nav.fraudAlerts", icon: ShieldAlert },
     { to: "/insurer/policies", labelKey: "nav.policyBuilder", icon: FileSpreadsheet },
     { to: "/insurer/farmers", labelKey: "nav.insuredFarmers", icon: Users },
+    { to: "/insurer/simulator", labelKey: "nav.attackSimulator", icon: ShieldAlert, roles: ["INSURER_ADMIN", "PLATFORM_ADMIN"] },
   ],
   admin: [
     { to: "/admin", labelKey: "nav.dashboard", icon: LayoutDashboard, end: true },
@@ -56,7 +56,9 @@ export default function PortalLayout({ portal = "farmer" }) {
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const navItems = NAV_BY_PORTAL[portal] || NAV_BY_PORTAL.farmer;
+  const navItems = (NAV_BY_PORTAL[portal] || NAV_BY_PORTAL.farmer).filter(
+    (item) => !item.roles || item.roles.includes(user?.role)
+  );
 
   const handleLogout = () => {
     logout();
@@ -197,9 +199,14 @@ export default function PortalLayout({ portal = "farmer" }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <LanguageSwitcher />
-          </div>
+            <div className="flex items-center gap-2.5">
+              {typeof navigator !== "undefined" && !navigator.onLine && (
+                <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-xs font-semibold">
+                  Offline Mode
+                </span>
+              )}
+              <LanguageSwitcher />
+            </div>
         </header>
 
         <main className="flex-1 p-4 sm:p-6 pb-24 md:pb-8 max-w-7xl w-full mx-auto">
@@ -212,8 +219,8 @@ export default function PortalLayout({ portal = "farmer" }) {
             {[
               { to: "/farmer", label: "Home", icon: LayoutDashboard, end: true },
               { to: "/farmer/policies", label: "Plans", icon: ShieldCheck },
-              { to: "/farmer/calculator", label: "Damage AI", icon: Calculator },
-              { to: "/farmer/claims", label: "Claims", icon: ClipboardCheck },
+              { to: "/farmer/calculator", label: "Estimator", icon: Calculator },
+              { to: "/farmer/claims", label: "ClaimSaathi", icon: ClipboardCheck },
             ].map((item) => {
               const Icon = item.icon;
               return (

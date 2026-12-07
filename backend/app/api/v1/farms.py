@@ -1,3 +1,4 @@
+import re
 from typing import List, Optional
 from uuid import UUID
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
@@ -37,6 +38,8 @@ async def create_farm(
         farm_name=payload.farm_name.strip(),
         land_area_acres=payload.land_area_acres,
         survey_khasra_no=payload.survey_khasra_no.strip(),
+        survey_number=re.sub(r"\s+", "", payload.survey_khasra_no.strip()).upper(),
+        landowner_ref=payload.landowner_ref.strip() if payload.landowner_ref else None,
         crop_type=payload.crop_type.strip(),
         season=payload.season,
         village=payload.village.strip(),

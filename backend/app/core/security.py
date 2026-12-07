@@ -23,6 +23,13 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         return False
 
 
+def _require_jwt_secret() -> str:
+    secret = (settings.JWT_SECRET or "").strip()
+    if not secret:
+        raise RuntimeError("JWT_SECRET is not configured in environment.")
+    return secret
+
+
 def create_access_token(
     subject: str,
     role: str,
@@ -41,7 +48,7 @@ def create_access_token(
     }
     if extra_claims:
         payload.update(extra_claims)
-    return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
+    return jwt.encode(payload, _require_jwt_secret(), algorithm=settings.JWT_ALGORITHM)
 
 
 def create_refresh_token(subject: str, role: str, insurer_id: Optional[str] = None) -> str:
@@ -55,14 +62,14 @@ def create_refresh_token(subject: str, role: str, insurer_id: Optional[str] = No
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
     }
-    return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
+    return jwt.encode(payload, _require_jwt_secret(), algorithm=settings.JWT_ALGORITHM)
 
 
 def decode_token(token: str) -> Dict[str, Any]:
     try:
         return jwt.decode(
             token,
-            settings.JWT_SECRET,
+            _require_jwt_secret(),
             algorithms=[settings.JWT_ALGORITHM],
         )
     except JWTError as exc:

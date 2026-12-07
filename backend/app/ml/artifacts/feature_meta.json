@@ -9,21 +9,44 @@
     "location_distance_km",
     "multi_insurer_overlap",
     "village_cluster_claim_rate",
-    "exif_mismatch"
+    "weather_adjusted_cluster_rate",
+    "exif_mismatch",
+    "shared_identity_count"
   ],
   "feature_importances": {
-    "claim_amount_ratio": 0.2124,
-    "claimed_damage_pct": 0.0011,
-    "weather_severity_score": 0.0681,
-    "days_since_policy_start": 0.0618,
-    "prior_claims_count": 0.0,
-    "duplicate_image_match": 0.0,
-    "location_distance_km": 0.4177,
-    "multi_insurer_overlap": 0.0,
-    "village_cluster_claim_rate": 0.2389,
-    "exif_mismatch": 0.0
+    "claim_amount_ratio": 0.037,
+    "claimed_damage_pct": 0.0194,
+    "weather_severity_score": 0.0216,
+    "days_since_policy_start": 0.0342,
+    "prior_claims_count": 0.0614,
+    "duplicate_image_match": 0.0783,
+    "location_distance_km": 0.0562,
+    "multi_insurer_overlap": 0.0298,
+    "village_cluster_claim_rate": 0.0207,
+    "weather_adjusted_cluster_rate": 0.3202,
+    "exif_mismatch": 0.2882,
+    "shared_identity_count": 0.0329
   },
-  "roc_auc": 1.0,
-  "n_train": 2400,
-  "n_test": 600
+  "calibration_method": "isotonic",
+  "threshold": 0.5,
+  "roc_auc": 0.9295,
+  "pr_auc": 0.854,
+  "brier_score": 0.0362,
+  "cv_metrics": {
+    "n_splits": 5,
+    "roc_auc_mean": 0.9121,
+    "roc_auc_std": 0.0118,
+    "pr_auc_mean": 0.8453,
+    "precision_at_threshold": 0.9266,
+    "recall_at_threshold": 0.8272
+  },
+  "test_metrics": {
+    "roc_auc": 0.9295,
+    "pr_auc": 0.854,
+    "brier_score": 0.0362,
+    "precision_at_threshold": 0.9329,
+    "recall_at_threshold": 0.8596
+  },
+  "n_train": 3600,
+  "n_test": 900
 }

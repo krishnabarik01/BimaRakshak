@@ -1,11 +1,12 @@
 from datetime import date, timedelta
 from typing import List
+from uuid import UUID
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.deps import require_roles
+from app.core.deps import get_current_user, require_roles
 from app.db.session import get_db
 from app.models.entities import (
     Claim,
@@ -17,8 +18,9 @@ from app.models.entities import (
     Policy,
     User,
 )
-from app.schemas.policy import EnrollPolicyRequest, FarmerPolicyOut
+from app.schemas.policy import EnrollPolicyRequest, FarmerPolicyOut, PolicyLedgerOut
 from app.services.audit import write_audit_log
+from app.services.ledger import build_policy_ledger_map, get_policy_ledger
 from app.utils.pdf_report import build_simple_pdf
 
 router = APIRouter(prefix="/farmers", tags=["Farmer Portal"])
@@ -36,11 +38,14 @@ async def _enrich_farmer_policies(db: AsyncSession, fps: List[FarmerPolicy]) -> 
     ins_res = await db.execute(select(Insurer).where(Insurer.id.in_({f.insurer_id for f in fps})))
     ins_map = {x.id: x for x in ins_res.scalars().all()}
 
+    ledger_map = await build_policy_ledger_map(db, fps, policy_map=pol_map)
+
     out: List[FarmerPolicyOut] = []
     for fp in fps:
         farm = farm_map.get(fp.farm_id)
         pol = pol_map.get(fp.policy_id)
         ins = ins_map.get(fp.insurer_id)
+        ledger = ledger_map.get(fp.id, {})
         out.append(
             FarmerPolicyOut(
                 id=fp.id,
@@ -60,10 +65,18 @@ async def _enrich_farmer_policies(db: AsyncSession, fps: List[FarmerPolicy]) -> 
                 min_damage_threshold_pct=pol.min_damage_threshold_pct if pol else None,
                 deductible_pct=pol.deductible_pct if pol else None,
                 policy_factor=pol.policy_factor if pol else None,
+                deductible_scope=ledger.get("deductible_scope", pol.deductible_scope if pol else "PER_POLICY"),
+                total_approved=ledger.get("approved_total", fp.total_approved),
+                total_paid=ledger.get("paid_total", fp.total_paid),
+                approved_unpaid=ledger.get("approved_unpaid", 0),
+                remaining_sum_insured=ledger.get("remaining", fp.sum_insured),
+                damage_compensated_pct=ledger.get("damage_compensated_pct", 0),
+                used_pct=ledger.get("used_pct", 0),
+                deductible_already_applied=ledger.get("deductible_already_applied", False),
                 start_date=fp.start_date,
                 end_date=fp.end_date,
                 payment_reference=fp.payment_reference,
-                status=fp.status,
+                status=ledger.get("status", fp.status),
                 created_at=fp.created_at,
             )
         )
@@ -77,10 +90,14 @@ async def farmer_dashboard(
 ):
     farms = (await db.execute(select(Farm).where(Farm.farmer_id == current_user.id))).scalars().all()
     fps = (await db.execute(select(FarmerPolicy).where(FarmerPolicy.farmer_id == current_user.id))).scalars().all()
+    ledger_map = await build_policy_ledger_map(db, fps)
     claims = (await db.execute(select(Claim).where(Claim.farmer_id == current_user.id))).scalars().all()
     payments = (await db.execute(select(Payment).where(Payment.farmer_id == current_user.id))).scalars().all()
 
     total_sum_insured = sum(float(fp.sum_insured) for fp in fps if fp.status == "ACTIVE")
+    total_remaining = sum(
+        float(ledger_map[fp.id]["remaining"]) for fp in fps if fp.status == "ACTIVE" and fp.id in ledger_map
+    )
     total_premium_paid = sum(float(p.amount) for p in payments if p.payment_type == "PREMIUM")
     total_payouts = sum(float(p.amount) for p in payments if p.payment_type == "PAYOUT")
     open_claims = sum(1 for c in claims if c.status not in ("APPROVED", "REJECTED", "PAID"))
@@ -90,6 +107,7 @@ async def farmer_dashboard(
         "active_policies_count": sum(1 for fp in fps if fp.status == "ACTIVE"),
         "insurers_count": len({fp.insurer_id for fp in fps}),
         "total_sum_insured": round(total_sum_insured, 2),
+        "total_remaining_sum_insured": round(total_remaining, 2),
         "open_claims_count": open_claims,
         "total_claims_count": len(claims),
         "total_premium_paid": round(total_premium_paid, 2),
@@ -108,6 +126,23 @@ async def list_my_policies(
         .order_by(FarmerPolicy.created_at.desc())
     )
     return await _enrich_farmer_policies(db, res.scalars().all())
+
+
+@router.get("/policies/{farmer_policy_id}/ledger", response_model=PolicyLedgerOut)
+async def get_farmer_policy_ledger(
+    farmer_policy_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    fp = (await db.execute(select(FarmerPolicy).where(FarmerPolicy.id == farmer_policy_id))).scalar_one_or_none()
+    if not fp:
+        raise HTTPException(status_code=404, detail="Enrolled policy not found")
+    if current_user.role == "FARMER" and fp.farmer_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+    if current_user.role in ("INSURER_ADMIN", "INSURER_OFFICER", "INVESTIGATOR") and fp.insurer_id != current_user.insurer_id:
+        raise HTTPException(status_code=403, detail="Tenant isolation violation")
+    ledger = await get_policy_ledger(db, farmer_policy_id)
+    return PolicyLedgerOut(**ledger)
 
 
 @router.post("/policies/enroll", response_model=FarmerPolicyOut, status_code=status.HTTP_201_CREATED)

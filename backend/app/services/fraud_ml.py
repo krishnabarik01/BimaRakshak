@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 import joblib
 import numpy as np
+import shap
 
 from app.core.config import get_settings
 from app.schemas.fraud import FraudFeatureInput, FraudReason, FraudScoreResponse
@@ -19,20 +20,24 @@ FEATURE_COLUMNS = [
     "location_distance_km",
     "multi_insurer_overlap",
     "village_cluster_claim_rate",
+    "weather_adjusted_cluster_rate",
     "exif_mismatch",
+    "shared_identity_count",
 ]
 
 FEATURE_LABELS = {
-    "claim_amount_ratio": "Claim Amount vs. Sum Insured Ratio",
+    "claim_amount_ratio": "Claim Amount vs. Cover Ratio",
     "claimed_damage_pct": "Claimed Crop Damage %",
     "weather_severity_score": "Weather Severity Alignment",
     "days_since_policy_start": "Claim Timing After Policy Start",
     "prior_claims_count": "Prior Claims Frequency",
     "duplicate_image_match": "Duplicate Evidence Image Hash",
-    "location_distance_km": "GPS Distance From Registered Farm",
-    "multi_insurer_overlap": "Multi-Insurer Policy Overlap",
-    "village_cluster_claim_rate": "Village Cluster Claim Spike",
-    "exif_mismatch": "Image EXIF Metadata Mismatch",
+    "location_distance_km": "GPS Distance From Farm Pin",
+    "multi_insurer_overlap": "Multi-Insurer Plot Overlap",
+    "village_cluster_claim_rate": "Village Cluster Claim Rate",
+    "weather_adjusted_cluster_rate": "Unexplained Cluster Rate (Weather-Adj)",
+    "exif_mismatch": "Image EXIF Metadata Score",
+    "shared_identity_count": "Shared Phone / Bank Identity",
 }
 
 
@@ -43,156 +48,168 @@ class FraudDetectionEngine:
             base_dir = Path(__file__).resolve().parents[2] / (artifacts_dir or settings.ML_ARTIFACTS_DIR)
         self.artifacts_dir = base_dir
         self.xgb_model = None
+        self.xgb_calibrated = None
         self.iso_model = None
         self.scaler = None
+        self.explainer = None
         self.feature_importances: Dict[str, float] = {}
+        self.meta: Dict[str, Any] = {}
         self._load_models()
 
     def _load_models(self) -> None:
         xgb_path = self.artifacts_dir / "xgb_fraud_model.joblib"
+        cal_path = self.artifacts_dir / "xgb_calibrated_model.joblib"
         iso_path = self.artifacts_dir / "iso_forest_model.joblib"
         scaler_path = self.artifacts_dir / "scaler.joblib"
         meta_path = self.artifacts_dir / "feature_meta.json"
 
         if xgb_path.exists() and iso_path.exists() and scaler_path.exists():
             self.xgb_model = joblib.load(xgb_path)
+            self.xgb_calibrated = joblib.load(cal_path) if cal_path.exists() else None
             self.iso_model = joblib.load(iso_path)
             self.scaler = joblib.load(scaler_path)
+            self.explainer = shap.TreeExplainer(self.xgb_model)
             if meta_path.exists():
-                meta = json.loads(meta_path.read_text(encoding="utf-8"))
-                self.feature_importances = meta.get("feature_importances", {})
+                self.meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                self.feature_importances = self.meta.get("feature_importances", {})
 
-    def _build_explanations(self, features: FraudFeatureInput) -> List[FraudReason]:
-        reasons: List[FraudReason] = []
-        vals = features.model_dump()
-
-        # Compute instance-level risk signal * feature importance
-        rules = [
-            (
-                "duplicate_image_match",
-                vals["duplicate_image_match"] == 1,
-                0.95,
-                "HIGH_RISK",
-                "Uploaded photo SHA-256 hash matches an existing claim in the system.",
-            ),
-            (
-                "multi_insurer_overlap",
-                vals["multi_insurer_overlap"] == 1,
-                0.88,
-                "HIGH_RISK",
-                "Same farm plot holds active policies across multiple insurers simultaneously.",
-            ),
-            (
-                "location_distance_km",
-                vals["location_distance_km"] > 5.0,
-                min(0.95, vals["location_distance_km"] / 35.0),
-                "HIGH_RISK",
-                f"Claim GPS coordinates are {vals['location_distance_km']:.1f} km away from registered farm pin.",
-            ),
-            (
-                "weather_severity_score",
-                vals["claimed_damage_pct"] > 50 and vals["weather_severity_score"] < 0.30,
-                0.82,
-                "HIGH_RISK",
-                (
-                    f"High claimed damage ({vals['claimed_damage_pct']:.0f}%) conflicts with mild "
-                    f"meteorological severity ({vals['weather_severity_score']:.2f})."
-                ),
-            ),
-            (
-                "days_since_policy_start",
-                vals["days_since_policy_start"] <= 14,
-                0.76,
-                "HIGH_RISK",
-                f"Claim filed only {vals['days_since_policy_start']} days after policy inception.",
-            ),
-            (
-                "claim_amount_ratio",
-                vals["claim_amount_ratio"] >= 0.85,
-                min(0.90, vals["claim_amount_ratio"]),
-                "HIGH_RISK",
-                f"Claimed amount is {vals['claim_amount_ratio'] * 100:.0f}% of total sum insured.",
-            ),
-            (
-                "prior_claims_count",
-                vals["prior_claims_count"] >= 3,
-                min(0.85, vals["prior_claims_count"] / 6.0),
-                "HIGH_RISK",
-                f"Farmer/farm has {vals['prior_claims_count']} prior claims in recent cycles.",
-            ),
-            (
-                "village_cluster_claim_rate",
-                vals["village_cluster_claim_rate"] >= 0.45,
-                vals["village_cluster_claim_rate"],
-                "MEDIUM_RISK",
-                f"Elevated village cluster claim rate ({vals['village_cluster_claim_rate'] * 100:.0f}%).",
-            ),
-            (
-                "exif_mismatch",
-                vals["exif_mismatch"] == 1,
-                0.70,
-                "MEDIUM_RISK",
-                "Image EXIF timestamp or device metadata shows potential inconsistency.",
-            ),
-        ]
-
-        for feat, triggered, raw_signal, direction, text in rules:
-            imp = float(self.feature_importances.get(feat, 0.10))
-            if triggered:
-                impact = round(min(35.0, (raw_signal * (0.6 + imp)) * 28.0), 1)
-                reasons.append(
-                    FraudReason(
-                        feature=feat,
-                        label=FEATURE_LABELS[feat],
-                        impact_score=impact,
-                        direction=direction,
-                        explanation=text,
-                    )
-                )
-
-        if not reasons:
-            reasons.append(
+    def _build_hard_rule_flags(self, features: FraudFeatureInput) -> List[FraudReason]:
+        flags: List[FraudReason] = []
+        if features.duplicate_image_match >= 1:
+            flags.append(
                 FraudReason(
-                    feature="weather_severity_score",
-                    label="Weather & Location Consistency",
-                    impact_score=4.5,
-                    direction="LOW_RISK",
-                    explanation="Farm GPS coordinates, weather severity, and evidence hashes appear consistent.",
+                    feature="duplicate_image_match",
+                    label=FEATURE_LABELS["duplicate_image_match"],
+                    impact_score=30.0,
+                    direction="HARD_RULE",
+                    explanation="Uploaded photo matches an existing claim photo hash (exact SHA-256 or near-duplicate pHash).",
                 )
             )
+        if features.multi_insurer_overlap >= 1:
+            flags.append(
+                FraudReason(
+                    feature="multi_insurer_overlap",
+                    label=FEATURE_LABELS["multi_insurer_overlap"],
+                    impact_score=26.0,
+                    direction="HARD_RULE",
+                    explanation="Same plot holds active policies across multiple insurers simultaneously.",
+                )
+            )
+        if features.location_distance_km > 5.0:
+            flags.append(
+                FraudReason(
+                    feature="location_distance_km",
+                    label=FEATURE_LABELS["location_distance_km"],
+                    impact_score=min(28.0, round(features.location_distance_km * 1.1, 1)),
+                    direction="HARD_RULE",
+                    explanation=f"Reported/capture GPS is {features.location_distance_km:.1f} km from the registered farm pin (> 5 km).",
+                )
+            )
+        if features.shared_identity_count >= 1:
+            flags.append(
+                FraudReason(
+                    feature="shared_identity_count",
+                    label=FEATURE_LABELS["shared_identity_count"],
+                    impact_score=min(24.0, 12.0 * features.shared_identity_count),
+                    direction="HARD_RULE",
+                    explanation=f"Identity phone/bank reference shared with {features.shared_identity_count} other farmer account(s).",
+                )
+            )
+        if features.weather_severity_score is None:
+            flags.append(
+                FraudReason(
+                    feature="weather_unverified",
+                    label="Weather Unverified",
+                    impact_score=0.0,
+                    direction="HARD_RULE",
+                    explanation="Live/archive weather telemetry unavailable; weather signal treated as neutral.",
+                )
+            )
+        return flags
 
-        reasons.sort(key=lambda r: r.impact_score, reverse=True)
-        return reasons[:5]
+    def _build_model_contributions(
+        self,
+        scaled_vector: np.ndarray,
+        feature_values: Dict[str, Any],
+    ) -> List[FraudReason]:
+        if self.explainer is not None:
+            raw_shap = self.explainer.shap_values(scaled_vector)
+            arr = np.asarray(raw_shap, dtype=float)
+            if arr.ndim == 3:
+                vals = arr[0, :, 1]
+            elif arr.ndim == 2:
+                vals = arr[0]
+            else:
+                vals = arr.reshape(-1)
+
+            contribs: List[FraudReason] = []
+            for col, sv in zip(FEATURE_COLUMNS, vals):
+                if col == "weather_severity_score" and feature_values.get("weather_severity_score") is None:
+                    continue
+                signed = round(float(sv), 4)
+                val_disp = feature_values.get(col)
+                direction = "INCREASES_RISK" if signed >= 0 else "DECREASES_RISK"
+                sign_prefix = "+" if signed >= 0 else ""
+                contribs.append(
+                    FraudReason(
+                        feature=col,
+                        label=FEATURE_LABELS.get(col, col),
+                        impact_score=signed,
+                        direction=direction,
+                        explanation=f"SHAP impact {sign_prefix}{signed:.3f} (observed value: {val_disp}).",
+                    )
+                )
+            contribs.sort(key=lambda r: abs(r.impact_score), reverse=True)
+            return contribs[:6]
+
+        # Fallback if model artifacts have not been trained yet
+        return [
+            FraudReason(
+                feature="claim_amount_ratio",
+                label=FEATURE_LABELS["claim_amount_ratio"],
+                impact_score=round(float(feature_values["claim_amount_ratio"]) * 0.5, 4),
+                direction="INCREASES_RISK",
+                explanation=f"Fallback contribution (value: {feature_values['claim_amount_ratio']}).",
+            )
+        ]
 
     def score(self, features: FraudFeatureInput) -> FraudScoreResponse:
+        feature_dict = features.model_dump()
+        # Neutralize missing weather rather than fabricating telemetry
+        model_dict = dict(feature_dict)
+        if model_dict["weather_severity_score"] is None:
+            model_dict["weather_severity_score"] = 0.50
+
         vector = np.array(
-            [[getattr(features, col) for col in FEATURE_COLUMNS]],
+            [[float(model_dict[col]) for col in FEATURE_COLUMNS]],
             dtype=np.float32,
         )
 
         if self.xgb_model is not None and self.iso_model is not None and self.scaler is not None:
             scaled = self.scaler.transform(vector)
-            xgb_prob = float(self.xgb_model.predict_proba(scaled)[0][1])
-            # IsolationForest decision_function: negative => anomaly, positive => inlier
+            if self.xgb_calibrated is not None:
+                xgb_prob = float(self.xgb_calibrated.predict_proba(scaled)[0][1])
+            else:
+                xgb_prob = float(self.xgb_model.predict_proba(scaled)[0][1])
             raw_iso = float(self.iso_model.decision_function(scaled)[0])
             iso_anomaly = float(np.clip(0.5 - raw_iso * 1.8, 0.0, 1.0))
         else:
-            # Deterministic fallback if model artifacts are absent
+            scaled = vector
             xgb_prob = min(
-                0.98,
-                0.15 * features.claim_amount_ratio
-                + 0.35 * features.duplicate_image_match
-                + 0.25 * features.multi_insurer_overlap
-                + (0.20 if features.location_distance_km > 8 else 0.0)
-                + (0.18 if features.days_since_policy_start < 15 else 0.0),
+                0.95,
+                0.15 * float(model_dict["claim_amount_ratio"])
+                + 0.35 * float(model_dict["duplicate_image_match"])
+                + 0.25 * float(model_dict["multi_insurer_overlap"])
+                + (0.20 if float(model_dict["location_distance_km"]) > 8 else 0.0)
+                + (0.18 if int(model_dict["days_since_policy_start"]) < 15 else 0.0),
             )
             iso_anomaly = min(0.95, xgb_prob * 0.9)
 
-        raw_score = (0.72 * xgb_prob + 0.28 * iso_anomaly) * 100.0
-        # Guardrails for hard fraud indicators
-        if features.duplicate_image_match == 1:
+        raw_score = (0.74 * xgb_prob + 0.26 * iso_anomaly) * 100.0
+        # Hard guardrails only for verified hard anomalies
+        if features.duplicate_image_match >= 1:
             raw_score = max(raw_score, 74.0)
-        if features.multi_insurer_overlap == 1 and features.location_distance_km > 5:
+        if features.multi_insurer_overlap >= 1 and features.location_distance_km > 5:
             raw_score = max(raw_score, 78.0)
 
         risk_score = round(max(1.0, min(99.0, raw_score)), 2)
@@ -210,13 +227,20 @@ class FraudDetectionEngine:
             risk_level = "LOW"
             rec = "Low anomaly signal. Eligible for fast-track human officer review."
 
+        hard_rule_flags = self._build_hard_rule_flags(features)
+        model_contributions = self._build_model_contributions(scaled, feature_dict)
+        top_factors = (hard_rule_flags + model_contributions)[:6]
+
         return FraudScoreResponse(
             risk_score=risk_score,
             risk_level=risk_level,
             xgb_probability=round(xgb_prob, 4),
             isolation_anomaly_score=round(iso_anomaly, 4),
-            top_factors=self._build_explanations(features),
+            hard_rule_flags=hard_rule_flags,
+            model_contributions=model_contributions,
+            top_factors=top_factors,
             recommendation=rec,
+            model_notice="Prototype model trained on synthetic data. Advisory only.",
         )
 
 

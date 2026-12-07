@@ -21,6 +21,7 @@ export default function InsurerPoliciesPage() {
     sum_insured_per_acre: "24000",
     min_damage_threshold_pct: "10",
     deductible_pct: "0",
+    deductible_scope: "PER_POLICY",
   });
 
   const load = () => {
@@ -141,6 +142,25 @@ export default function InsurerPoliciesPage() {
               />
               Micro-Insurance Product
             </label>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <select
+              value={form.deductible_scope}
+              onChange={(e) => setForm({ ...form, deductible_scope: e.target.value })}
+              className="h-11 rounded-xl border border-slate-300 px-3 text-sm bg-white"
+            >
+              <option value="PER_POLICY">Deductible Scope: Once Per Policy (PER_POLICY)</option>
+              <option value="PER_CLAIM">Deductible Scope: Per Claim (PER_CLAIM)</option>
+            </select>
+            <input
+              type="number"
+              min="0"
+              max="50"
+              placeholder="Deductible %"
+              value={form.deductible_pct}
+              onChange={(e) => setForm({ ...form, deductible_pct: e.target.value })}
+              className="h-11 rounded-xl border border-slate-300 px-3 text-sm"
+            />
           </div>
           <input
             required

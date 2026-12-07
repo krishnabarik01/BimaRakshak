@@ -1,15 +1,18 @@
 import csv
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from io import StringIO
+import json
 import math
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.deps import get_current_user, require_roles
 from app.db.session import get_db
 from app.models.entities import (
@@ -36,10 +39,12 @@ from app.schemas.claim import (
 from app.schemas.fraud import FraudFeatureInput
 from app.services.audit import write_audit_log
 from app.services.damage_ai import (
+    analyze_image_evidence,
     extract_image_metadata_and_hash,
     run_multimodal_damage_assessment,
 )
 from app.services.fraud_ml import get_fraud_engine
+from app.services.ledger import build_policy_ledger_map, get_policy_ledger
 from app.services.storage import upload_file_to_storage
 from app.services.weather import fetch_weather_snapshot
 from app.utils.pdf_report import build_simple_pdf
@@ -105,6 +110,7 @@ async def _enrich_claims(
         .scalars()
         .all()
     }
+    ledger_map = await build_policy_ledger_map(db, list(fp_map.values()), policy_map=pol_map)
 
     ev_by_claim: Dict[UUID, List[ClaimEvidenceOut]] = {}
     hist_by_claim: Dict[UUID, List[ClaimHistoryOut]] = {}
@@ -133,6 +139,30 @@ async def _enrich_claims(
         fp = fp_map.get(c.farmer_policy_id)
         pol = pol_map.get(fp.policy_id) if fp else None
         ins = ins_map.get(c.insurer_id)
+        ledger = ledger_map.get(c.farmer_policy_id, {})
+        dmg_json = c.damage_assessment_json or {}
+        fraud_bd = dmg_json.get("fraud_breakdown") or {}
+        raw_reasons = c.fraud_reasons or []
+        hard_rules = fraud_bd.get("hard_rule_flags") or [
+            r for r in raw_reasons if r.get("direction") == "HARD_RULE"
+        ]
+        model_contribs = fraud_bd.get("model_contributions") or [
+            r for r in raw_reasons if r.get("direction") != "HARD_RULE"
+        ]
+        fast_track_limit = float(get_settings().MICROSHIELD_FASTTRACK_LIMIT)
+        is_fast_track = bool(
+            farm is not None
+            and float(farm.land_area_acres) <= 2.0
+            and c.fraud_risk_level == "LOW"
+            and float(c.claimed_amount) <= fast_track_limit
+        )
+        sla_hours = None
+        if is_fast_track and c.status in ("SUBMITTED", "UNDER_REVIEW", "INFO_REQUESTED", "INVESTIGATION"):
+            created = c.created_at
+            if created and created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            elapsed_h = int((datetime.now(timezone.utc) - created).total_seconds() // 3600) if created else 0
+            sla_hours = 48 - elapsed_h
         out.append(
             ClaimOut(
                 id=c.id,
@@ -149,6 +179,14 @@ async def _enrich_claims(
                 crop_type=farm.crop_type if farm else None,
                 policy_name=pol.name if pol else None,
                 sum_insured=fp.sum_insured if fp else None,
+                total_approved=ledger.get("approved_total", fp.total_approved if fp else Decimal("0.00")),
+                total_paid=ledger.get("paid_total", fp.total_paid if fp else Decimal("0.00")),
+                remaining_sum_insured=ledger.get("remaining", fp.sum_insured if fp else None),
+                damage_compensated_pct=ledger.get("damage_compensated_pct", Decimal("0.00")),
+                policy_valid_till=ledger.get("valid_till", fp.end_date if fp else None),
+                policy_status=ledger.get("status", fp.status if fp else None),
+                deductible_scope=ledger.get("deductible_scope", pol.deductible_scope if pol else "PER_POLICY"),
+                deductible_already_applied=ledger.get("deductible_already_applied", False),
                 insurer_id=c.insurer_id,
                 insurer_name=ins.name if ins else None,
                 damage_cause=c.damage_cause,
@@ -166,7 +204,12 @@ async def _enrich_claims(
                 damage_assessment_json=c.damage_assessment_json,
                 fraud_score=c.fraud_score,
                 fraud_risk_level=c.fraud_risk_level,
-                fraud_reasons=c.fraud_reasons or [],
+                fraud_reasons=raw_reasons,
+                fraud_hard_rules=hard_rules,
+                fraud_model_contributions=model_contribs,
+                fast_track_eligible=is_fast_track,
+                sla_hours_remaining=sla_hours,
+                land_area_acres=farm.land_area_acres if farm else None,
                 weather_snapshot=c.weather_snapshot,
                 ndvi_score=c.ndvi_score,
                 assigned_investigator_id=c.assigned_investigator_id,
@@ -231,6 +274,7 @@ async def submit_claim(
     claimed_damage_pct: float = Form(..., ge=1, le=100),
     reported_latitude: float = Form(...),
     reported_longitude: float = Form(...),
+    capture_metadata: Optional[str] = Form(default=None),
     files: List[UploadFile] = File(default=[]),
     current_user: User = Depends(require_roles("FARMER")),
     db: AsyncSession = Depends(get_db),
@@ -245,31 +289,144 @@ async def submit_claim(
     ).scalar_one_or_none()
     if not fp:
         raise HTTPException(status_code=404, detail="Enrolled policy not found for your account")
-    if fp.status != "ACTIVE":
-        raise HTTPException(status_code=400, detail="Only ACTIVE policies are eligible for claim submission")
+
+    ledger = await get_policy_ledger(db, fp.id)
+    if ledger["status"] == "EXPIRED":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Policy {fp.policy_number} is EXPIRED (valid till {fp.end_date}) and cannot accept new claims.",
+        )
+    if ledger["status"] == "EXHAUSTED":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Policy {fp.policy_number} is EXHAUSTED (INR 0.00 remaining sum insured). Enroll in a new policy for the next season.",
+        )
+    if ledger["status"] != "ACTIVE":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Policy {fp.policy_number} is {ledger['status']}. Only ACTIVE policies are eligible for claim submission.",
+        )
+    today = date.today()
+    if incident_date > today:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Incident date ({incident_date}) cannot be in the future.",
+        )
+    if incident_date < fp.start_date or incident_date > fp.end_date:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Incident date ({incident_date}) must fall within policy coverage window ({fp.start_date} to {fp.end_date}).",
+        )
+    remaining = float(ledger["remaining"])
+    if remaining <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Policy {fp.policy_number} has INR 0.00 remaining sum insured and cannot accept further claims.",
+        )
 
     farm = (await db.execute(select(Farm).where(Farm.id == fp.farm_id))).scalar_one()
     policy = (await db.execute(select(Policy).where(Policy.id == fp.policy_id))).scalar_one()
 
-    # Read & inspect uploaded evidence files
+    claim_window = int(getattr(policy, "claim_window_days", 7) or 7)
+    days_late = (today - incident_date).days
+    if days_late > claim_window:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Late intimation: incident ({incident_date}) was {days_late} days ago, "
+                f"exceeding the {claim_window}-day reporting window."
+            ),
+        )
+
+    dup_claim = (
+        await db.execute(
+            select(Claim.id, Claim.claim_number)
+            .where(
+                Claim.farmer_policy_id == fp.id,
+                Claim.damage_cause == damage_cause,
+                Claim.status != "REJECTED",
+                Claim.incident_date >= incident_date - timedelta(days=3),
+                Claim.incident_date <= incident_date + timedelta(days=3),
+            )
+            .limit(1)
+        )
+    ).first()
+    if dup_claim:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Duplicate/overlapping claim ({dup_claim.claim_number}) already exists for "
+                f"{damage_cause} within +/- 3 days of {incident_date}."
+            ),
+        )
+
+    parsed_capture_meta: List[Dict[str, Any]] = []
+    if capture_metadata:
+        try:
+            loaded = json.loads(capture_metadata)
+            if isinstance(loaded, list):
+                parsed_capture_meta = [x for x in loaded if isinstance(x, dict)]
+        except Exception:
+            parsed_capture_meta = []
+
+    # Read & inspect uploaded evidence files (SHA-256, pHash, EXIF, and live capture provenance)
     image_bytes_list: List[bytes] = []
     evidence_records: List[Dict[str, Any]] = []
     any_duplicate_hash = False
-    exif_mismatch = 0
+    max_exif_mismatch = 0.0
+    max_capture_dist_km = 0.0
+    submission_ts = datetime.now(timezone.utc)
 
-    for f in files:
+    for idx, f in enumerate(files):
         raw = await f.read()
         if not raw:
             continue
-        sha256, exif = extract_image_metadata_and_hash(raw)
-        existing_hash = (
-            await db.execute(select(ClaimEvidence.id).where(ClaimEvidence.sha256_hash == sha256).limit(1))
-        ).scalar_one_or_none()
-        is_dup = existing_hash is not None
+        cap_info = parsed_capture_meta[idx] if idx < len(parsed_capture_meta) else {}
+        cap_method = str(cap_info.get("capture_method") or "gallery")
+        cap_lat = cap_info.get("latitude")
+        cap_lon = cap_info.get("longitude")
+        cap_acc = cap_info.get("accuracy_m")
+        cap_at = cap_info.get("captured_at")
+
+        sha256, phash, exif, file_exif_score = analyze_image_evidence(
+            content=raw,
+            incident_date=incident_date,
+            submission_time=submission_ts,
+            farm_lat=float(farm.latitude),
+            farm_lon=float(farm.longitude),
+            capture_method=cap_method,
+            capture_lat=float(cap_lat) if cap_lat is not None else None,
+            capture_lon=float(cap_lon) if cap_lon is not None else None,
+            capture_accuracy_m=float(cap_acc) if cap_acc is not None else None,
+            capture_timestamp=str(cap_at) if cap_at else None,
+        )
+        max_exif_mismatch = max(max_exif_mismatch, file_exif_score)
+        if cap_lat is not None and cap_lon is not None:
+            cap_dist = _haversine_km(float(farm.latitude), float(farm.longitude), float(cap_lat), float(cap_lon))
+            max_capture_dist_km = max(max_capture_dist_km, cap_dist)
+            exif["capture_distance_km"] = cap_dist
+
+        # Cross-tenant exact + near-duplicate pHash check via SECURITY DEFINER SQL function
+        is_dup = False
+        try:
+            dup_res = (
+                await db.execute(
+                    text("SELECT exact_match_count, near_match_count, has_duplicate FROM public.check_evidence_duplicate(:sha, :ph, 8, NULL)"),
+                    {"sha": sha256, "ph": phash},
+                )
+            ).first()
+            if dup_res and dup_res.has_duplicate:
+                is_dup = True
+                exif["exact_match_count"] = int(dup_res.exact_match_count or 0)
+                exif["near_match_count"] = int(dup_res.near_match_count or 0)
+        except Exception:
+            existing_hash = (
+                await db.execute(select(ClaimEvidence.id).where(ClaimEvidence.sha256_hash == sha256).limit(1))
+            ).scalar_one_or_none()
+            is_dup = existing_hash is not None
+
         if is_dup:
             any_duplicate_hash = True
-        if exif.get("parse_error") or (exif.get("Software") and "photoshop" in str(exif.get("Software")).lower()):
-            exif_mismatch = 1
 
         file_url, storage_path = await upload_file_to_storage(
             bucket="claim-evidence",
@@ -287,13 +444,19 @@ async def submit_claim(
                 "file_url": file_url,
                 "storage_path": storage_path,
                 "sha256_hash": sha256,
+                "phash": phash,
                 "is_duplicate_hash": is_dup,
                 "exif_metadata": exif,
             }
         )
 
-    # Fetch weather + run multimodal AI damage assessment
-    weather = await fetch_weather_snapshot(float(farm.latitude), float(farm.longitude), damage_cause)
+    # Fetch weather ending on incident_date + run CropLoss Intelligence assessment
+    weather = await fetch_weather_snapshot(
+        float(farm.latitude),
+        float(farm.longitude),
+        damage_cause,
+        incident_date=incident_date,
+    )
     assessment = run_multimodal_damage_assessment(
         image_bytes_list=image_bytes_list,
         latitude=float(farm.latitude),
@@ -301,59 +464,145 @@ async def submit_claim(
         crop_type=farm.crop_type,
         weather_snapshot=weather,
         claimed_damage_pct=claimed_damage_pct,
-        sum_insured=float(fp.sum_insured),
+        sum_insured=remaining,
         min_damage_threshold_pct=float(policy.min_damage_threshold_pct),
         deductible_pct=float(policy.deductible_pct),
         policy_factor=float(policy.policy_factor),
+        remaining_sum_insured=remaining,
+        deductible_scope=policy.deductible_scope,
+        deductible_already_applied=ledger["deductible_already_applied"],
+        incident_date=incident_date,
     )
 
     # Compute fraud signals
     prior_claims = (
         await db.execute(select(func.count(Claim.id)).where(Claim.farmer_id == current_user.id))
     ).scalar_one()
-    other_insurer_policies = (
-        await db.execute(
-            select(func.count(FarmerPolicy.id)).where(
-                FarmerPolicy.farm_id == farm.id,
-                FarmerPolicy.status == "ACTIVE",
-                FarmerPolicy.insurer_id != fp.insurer_id,
-            )
-        )
-    ).scalar_one()
-    village_claims = (
-        await db.execute(
-            select(func.count(Claim.id))
-            .join(Farm, Farm.id == Claim.farm_id)
-            .where(Farm.village == farm.village)
-        )
-    ).scalar_one()
-    village_farms = (
-        await db.execute(select(func.count(Farm.id)).where(Farm.village == farm.village))
-    ).scalar_one()
-    village_cluster_rate = min(1.0, float(village_claims + 1) / max(1.0, float(village_farms) * 2.0))
 
-    distance_km = _haversine_km(
+    cross_overlap_count = 0
+    shared_identity_count = 0
+    try:
+        ov_res = (
+            await db.execute(
+                text(
+                    "SELECT cross_insurer_plot_overlap_count, shared_identity_farmer_count "
+                    "FROM public.check_plot_and_identity_overlap(:village, :survey, :fid, :phone, :bank, :iid)"
+                ),
+                {
+                    "village": farm.village,
+                    "survey": farm.survey_number or farm.survey_khasra_no,
+                    "fid": str(current_user.id),
+                    "phone": current_user.phone,
+                    "bank": current_user.bank_account_last4,
+                    "iid": str(fp.insurer_id),
+                },
+            )
+        ).first()
+        if ov_res:
+            cross_overlap_count = int(ov_res.cross_insurer_plot_overlap_count or 0)
+            shared_identity_count = int(ov_res.shared_identity_farmer_count or 0)
+    except Exception:
+        cross_overlap_count = int(
+            (
+                await db.execute(
+                    select(func.count(FarmerPolicy.id)).where(
+                        FarmerPolicy.farm_id == farm.id,
+                        FarmerPolicy.status == "ACTIVE",
+                        FarmerPolicy.insurer_id != fp.insurer_id,
+                    )
+                )
+            ).scalar_one()
+        )
+
+    # 60-day same-peril village cluster rate shrunk toward prior when < 5 active policies
+    window_start = today - timedelta(days=60)
+    village_peril_claims_60d = int(
+        (
+            await db.execute(
+                select(func.count(Claim.id))
+                .join(Farm, Farm.id == Claim.farm_id)
+                .where(
+                    func.lower(Farm.village) == farm.village.strip().lower(),
+                    Claim.damage_cause == damage_cause,
+                    Claim.incident_date >= window_start,
+                )
+            )
+        ).scalar_one()
+    )
+    active_village_policies = int(
+        (
+            await db.execute(
+                select(func.count(FarmerPolicy.id))
+                .join(Farm, Farm.id == FarmerPolicy.farm_id)
+                .where(
+                    func.lower(Farm.village) == farm.village.strip().lower(),
+                    FarmerPolicy.status == "ACTIVE",
+                )
+            )
+        ).scalar_one()
+    )
+    if active_village_policies < 5:
+        prior_weight = 5.0
+        prior_rate = 0.10
+        village_cluster_rate = min(
+            1.0,
+            (village_peril_claims_60d + 1 + prior_weight * prior_rate) / (active_village_policies + prior_weight),
+        )
+    else:
+        village_cluster_rate = min(1.0, (village_peril_claims_60d + 1) / float(active_village_policies))
+
+    raw_weather_sev = weather.get("severity_score")
+    weather_adj_cluster = (
+        round(min(1.0, village_cluster_rate * (1.0 - float(raw_weather_sev))), 4)
+        if raw_weather_sev is not None
+        else round(village_cluster_rate * 0.5, 4)
+    )
+
+    reported_dist_km = _haversine_km(
         float(farm.latitude), float(farm.longitude), reported_latitude, reported_longitude
     )
+    distance_km = max(reported_dist_km, max_capture_dist_km)
     days_since_start = max(0, (incident_date - fp.start_date).days)
-    claimed_amount = round(float(fp.sum_insured) * (claimed_damage_pct / 100.0) * float(policy.policy_factor), 2)
+    claimed_amount = round(min(remaining, remaining * (claimed_damage_pct / 100.0) * float(policy.policy_factor)), 2)
 
     fraud_input = FraudFeatureInput(
-        claim_amount_ratio=min(2.0, claimed_amount / max(1.0, float(fp.sum_insured))),
+        claim_amount_ratio=min(2.0, claimed_amount / max(1.0, remaining)),
         claimed_damage_pct=claimed_damage_pct,
-        weather_severity_score=float(weather.get("severity_score", 0.4)),
+        weather_severity_score=float(raw_weather_sev) if raw_weather_sev is not None else None,
         days_since_policy_start=min(365, days_since_start),
         prior_claims_count=int(prior_claims),
         duplicate_image_match=1 if any_duplicate_hash else 0,
         location_distance_km=min(500.0, distance_km),
-        multi_insurer_overlap=1 if other_insurer_policies > 0 else 0,
+        multi_insurer_overlap=1 if cross_overlap_count > 0 else 0,
         village_cluster_claim_rate=round(village_cluster_rate, 3),
-        exif_mismatch=exif_mismatch,
+        weather_adjusted_cluster_rate=weather_adj_cluster,
+        exif_mismatch=round(max_exif_mismatch, 3),
+        shared_identity_count=shared_identity_count,
     )
     fraud_result = get_fraud_engine().score(fraud_input)
 
     claim_num = f"CLM-{date.today().year}-{uuid.uuid4().hex[:6].upper()}"
-    recommended_payout = assessment.payout_estimate.net_payout if assessment.payout_estimate else 0.0
+    recommended_payout = (
+        round(min(remaining, assessment.payout_estimate.net_payout), 2)
+        if assessment.payout_estimate
+        else 0.0
+    )
+    ind_min = (
+        assessment.payout_estimate.indicative_min_payout
+        if assessment.payout_estimate and assessment.payout_estimate.indicative_min_payout is not None
+        else round(recommended_payout * 0.85, 2)
+    )
+    ind_max = (
+        assessment.payout_estimate.indicative_max_payout
+        if assessment.payout_estimate and assessment.payout_estimate.indicative_max_payout is not None
+        else round(min(remaining, recommended_payout * 1.15), 2)
+    )
+
+    assessment_payload = assessment.model_dump()
+    assessment_payload["fraud_breakdown"] = {
+        "hard_rule_flags": [r.model_dump() for r in fraud_result.hard_rule_flags],
+        "model_contributions": [r.model_dump() for r in fraud_result.model_contributions],
+    }
 
     claim = Claim(
         claim_number=claim_num,
@@ -371,8 +620,12 @@ async def submit_claim(
         assessed_damage_pct=assessment.estimated_damage_pct,
         recommended_payout=recommended_payout,
         status="SUBMITTED",
-        ai_recommendation=f"{assessment.recommendation_note} Fraud risk: {fraud_result.risk_level} ({fraud_result.risk_score}/100).",
-        damage_assessment_json=assessment.model_dump(),
+        ai_recommendation=(
+            f"{assessment.recommendation_note} Indicative payout range (advisory): "
+            f"INR {ind_min:,.2f} - INR {ind_max:,.2f} (remaining cover INR {remaining:,.2f}). "
+            f"Fraud risk: {fraud_result.risk_level} ({fraud_result.risk_score}/100)."
+        ),
+        damage_assessment_json=assessment_payload,
         fraud_score=fraud_result.risk_score,
         fraud_risk_level=fraud_result.risk_level,
         fraud_reasons=[r.model_dump() for r in fraud_result.top_factors],
@@ -393,6 +646,7 @@ async def submit_claim(
                 file_url=ev["file_url"],
                 storage_path=ev["storage_path"],
                 sha256_hash=ev["sha256_hash"],
+                phash=ev.get("phash"),
                 is_duplicate_hash=ev["is_duplicate_hash"],
                 exif_metadata=ev["exif_metadata"],
                 green_pixel_ratio=assessment.breakdown.green_pixel_ratio if image_bytes_list else None,
@@ -454,6 +708,52 @@ async def insurer_analytics(
         by_cause[c.damage_cause] = by_cause.get(c.damage_cause, 0) + 1
         risk_dist[c.fraud_risk_level] = risk_dist.get(c.fraud_risk_level, 0) + 1
 
+    # Algorithmic fairness slices by district, crop type, and farm-size bucket
+    farm_ids = {c.farm_id for c in claims}
+    farm_map = (
+        {
+            f.id: f
+            for f in (await db.execute(select(Farm).where(Farm.id.in_(farm_ids)))).scalars().all()
+        }
+        if farm_ids
+        else {}
+    )
+
+    def _agg_fairness(groups: Dict[str, List[Claim]]):
+        out = []
+        for grp, items in sorted(groups.items()):
+            cnt = len(items)
+            avg_s = round(sum(float(x.fraud_score) for x in items) / cnt, 2) if cnt else 0.0
+            flagged = sum(1 for x in items if float(x.fraud_score) >= 60.0 or x.fraud_risk_level in ("HIGH", "CRITICAL"))
+            out.append(
+                {
+                    "group": grp,
+                    "claim_count": cnt,
+                    "avg_risk_score": avg_s,
+                    "flag_rate_pct": round((flagged / cnt) * 100.0, 1) if cnt else 0.0,
+                }
+            )
+        return out
+
+    by_district_raw: Dict[str, List[Claim]] = {}
+    by_crop_raw: Dict[str, List[Claim]] = {}
+    by_size_raw: Dict[str, List[Claim]] = {}
+    for c in claims:
+        fm = farm_map.get(c.farm_id)
+        dist = fm.district if fm and fm.district else "Unknown"
+        crop = fm.crop_type if fm and fm.crop_type else "Unknown"
+        area = float(fm.land_area_acres) if fm else 1.0
+        bucket = "Small (<= 1 ac)" if area <= 1.0 else ("Marginal (1-2 ac)" if area <= 2.0 else "Medium (> 2 ac)")
+        by_district_raw.setdefault(dist, []).append(c)
+        by_crop_raw.setdefault(crop, []).append(c)
+        by_size_raw.setdefault(bucket, []).append(c)
+
+    by_district = _agg_fairness(by_district_raw)
+    by_crop = _agg_fairness(by_crop_raw)
+    by_farm_size = _agg_fairness(by_size_raw)
+    all_rates = [r["flag_rate_pct"] for r in (by_district + by_crop + by_farm_size) if r["claim_count"] > 0]
+    max_gap = round((max(all_rates) - min(all_rates)) if len(all_rates) >= 2 else 0.0, 1)
+
     return {
         "kpis": {
             "active_policies": sum(1 for fp in fps if fp.status == "ACTIVE"),
@@ -467,6 +767,13 @@ async def insurer_analytics(
         "claims_by_status": [{"name": k, "count": v} for k, v in by_status.items()],
         "claims_by_cause": [{"name": k, "count": v} for k, v in by_cause.items()],
         "fraud_risk_distribution": [{"name": k, "count": v} for k, v in risk_dist.items()],
+        "fairness": {
+            "by_district": by_district,
+            "by_crop": by_crop,
+            "by_farm_size": by_farm_size,
+            "max_flag_gap_pct": max_gap,
+            "advisory": "Large gaps in flag rates or average risk scores across groups require human governance review.",
+        },
     }
 
 
@@ -650,19 +957,58 @@ async def officer_claim_decision(
     if claim.status == "PAID":
         raise HTTPException(status_code=400, detail="Paid claims cannot be modified")
 
+    # Lock farmer_policies row with SELECT ... FOR UPDATE before validating/mutating ledger totals
+    ledger = await get_policy_ledger(db, claim.farmer_policy_id, for_update=True)
+    fp = (await db.execute(select(FarmerPolicy).where(FarmerPolicy.id == claim.farmer_policy_id))).scalar_one()
+
     prev_status = claim.status
+    prior_self_approved = (
+        Decimal(str(claim.approved_payout or 0)).quantize(Decimal("0.01"))
+        if prev_status == "APPROVED"
+        else Decimal("0.00")
+    )
+    remaining_before = min(
+        Decimal(str(fp.sum_insured)).quantize(Decimal("0.01")),
+        (ledger["remaining"] + prior_self_approved).quantize(Decimal("0.01")),
+    )
+    other_approved = max(Decimal("0.00"), ledger["approved_total"] - prior_self_approved)
+
+    if payload.decision == "APPROVED":
+        if payload.approved_payout is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Officer must enter approved_payout explicitly; AI payout is advisory only.",
+            )
+        requested = Decimal(str(payload.approved_payout)).quantize(Decimal("0.01"))
+        if requested <= Decimal("0.00"):
+            raise HTTPException(status_code=400, detail="Approved payout must be greater than 0")
+        if requested > remaining_before:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Approved payout (INR {requested:,.2f}) exceeds remaining sum insured "
+                    f"(INR {remaining_before:,.2f})."
+                ),
+            )
+        claim.approved_payout = requested
+        fp.total_approved = (other_approved + requested).quantize(Decimal("0.01"))
+    elif payload.decision == "REJECTED":
+        claim.approved_payout = Decimal("0.00")
+        fp.total_approved = other_approved.quantize(Decimal("0.01"))
+    else:
+        if prev_status == "APPROVED":
+            claim.approved_payout = Decimal("0.00")
+            fp.total_approved = other_approved.quantize(Decimal("0.01"))
+
+    remaining_after = max(
+        Decimal("0.00"),
+        Decimal(str(fp.sum_insured)).quantize(Decimal("0.01")) - Decimal(str(fp.total_approved or 0)).quantize(Decimal("0.01")),
+    )
+
     claim.status = payload.decision
     claim.decision_by = current_user.id
     claim.decision_reason = payload.reason.strip()
     claim.decision_at = datetime.now(timezone.utc)
-    if payload.decision == "APPROVED":
-        claim.approved_payout = (
-            payload.approved_payout
-            if payload.approved_payout is not None
-            else float(claim.recommended_payout or claim.claimed_amount)
-        )
-    elif payload.decision == "REJECTED":
-        claim.approved_payout = 0.0
 
     db.add(
         ClaimStatusHistory(
@@ -692,7 +1038,12 @@ async def officer_claim_decision(
         action=f"CLAIM_{payload.decision}",
         entity_type="claim",
         entity_id=str(claim.id),
-        details={"approved_payout": float(claim.approved_payout or 0), "reason": payload.reason},
+        details={
+            "approved_payout": float(claim.approved_payout or 0),
+            "remaining_before": float(remaining_before),
+            "remaining_after": float(remaining_after),
+            "reason": payload.reason,
+        },
     )
     await db.flush()
     await db.refresh(claim)
@@ -803,14 +1154,39 @@ async def settle_approved_claim(
     if claim.status != "APPROVED":
         raise HTTPException(status_code=400, detail="Only APPROVED claims can be settled")
 
-    payout_amount = float(claim.approved_payout or claim.recommended_payout or 0.0)
-    if payout_amount <= 0:
+    # Lock farmer_policies row with SELECT ... FOR UPDATE before settling
+    ledger = await get_policy_ledger(db, claim.farmer_policy_id, for_update=True)
+    fp = (await db.execute(select(FarmerPolicy).where(FarmerPolicy.id == claim.farmer_policy_id))).scalar_one()
+
+    payout_dec = Decimal(str(claim.approved_payout or 0)).quantize(Decimal("0.01"))
+    if payout_dec <= Decimal("0.00"):
         raise HTTPException(status_code=400, detail="Approved payout amount must be positive")
 
+    other_approved = max(Decimal("0.00"), ledger["approved_total"] - payout_dec)
+    max_settleable = max(Decimal("0.00"), ledger["sum_insured"] - other_approved)
+    if payout_dec > max_settleable:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Settlement payout (INR {payout_dec:,.2f}) exceeds remaining sum insured "
+                f"(INR {max_settleable:,.2f})."
+            ),
+        )
+
+    remaining_before = max(Decimal("0.00"), ledger["sum_insured"] - ledger["paid_total"])
+    payout_amount = float(payout_dec)
     ref = payload.settlement_reference or f"DBT-{uuid.uuid4().hex[:10].upper()}"
     claim.status = "PAID"
     claim.settlement_reference = ref
     claim.settled_at = datetime.now(timezone.utc)
+
+    fp.total_approved = (other_approved + payout_dec).quantize(Decimal("0.01"))
+    fp.total_paid = (ledger["paid_total"] + payout_dec).quantize(Decimal("0.01"))
+    remaining_after = max(Decimal("0.00"), ledger["sum_insured"] - fp.total_approved)
+    if remaining_after <= Decimal("0.00"):
+        fp.status = "EXHAUSTED"
+    elif date.today() > fp.end_date and fp.status == "ACTIVE":
+        fp.status = "EXPIRED"
 
     db.add(
         Payment(
@@ -832,7 +1208,10 @@ async def settle_approved_claim(
             from_status="APPROVED",
             to_status="PAID",
             changed_by=current_user.id,
-            note=f"Payout INR {payout_amount:,.2f} settled via {payload.payment_method} (Ref: {ref}).",
+            note=(
+                f"Paid INR {payout_amount:,.2f} via {payload.payment_method} (Ref: {ref}). "
+                f"Remaining cover: INR {float(remaining_after):,.2f}."
+            ),
         )
     )
     db.add(
@@ -841,7 +1220,10 @@ async def settle_approved_claim(
             insurer_id=claim.insurer_id,
             category="CLAIM_UPDATE",
             title=f"Payout Credited: INR {payout_amount:,.2f}",
-            message=f"Claim {claim.claim_number} has been settled via {payload.payment_method}. Ref: {ref}.",
+            message=(
+                f"Claim {claim.claim_number} settled via {payload.payment_method} (Ref: {ref}). "
+                f"Remaining cover: INR {float(remaining_after):,.2f}."
+            ),
             severity="INFO",
         )
     )
@@ -853,7 +1235,14 @@ async def settle_approved_claim(
         action="CLAIM_SETTLED",
         entity_type="claim",
         entity_id=str(claim.id),
-        details={"payout_amount": payout_amount, "settlement_reference": ref},
+        details={
+            "payout_amount": payout_amount,
+            "settlement_reference": ref,
+            "remaining_before": float(remaining_before),
+            "remaining_after": float(remaining_after),
+            "total_paid": float(fp.total_paid),
+            "policy_status": fp.status,
+        },
     )
     await db.flush()
     await db.refresh(claim)

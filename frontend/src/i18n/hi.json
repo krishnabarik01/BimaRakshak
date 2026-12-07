@@ -1,17 +1,17 @@
 {
   "brand": "बीमारक्षक AI",
-  "tagline": "एकीकृत फसल और माइक्रो-इंश्योरेंस प्लेटफ़ॉर्म",
+  "tagline": "ClaimSaathi AI, MicroShield AI और CropLoss Intelligence",
   "nav": {
     "dashboard": "डैशबोर्ड",
     "farms": "मेरे खेत",
-    "compare": "पॉलिसी तुलना",
+    "compare": "MicroShield AI योजनाएं",
     "myPolicies": "मेरी पॉलिसियां",
-    "calculator": "क्षति AI और मुआवजा",
-    "claims": "दावे और ट्रैकिंग",
+    "calculator": "दावा अनुमानक (सांकेतिक)",
+    "claims": "ClaimSaathi AI (दावे)",
     "payments": "भुगतान और रसीद",
-    "complaints": "शिकायत निवारण",
-    "insurerClaims": "दावा कतार",
-    "fraudAlerts": "धोखाधड़ी अलर्ट",
+    "insurerClaims": "InsurerShield AI कतार",
+    "fraudAlerts": "InsurerShield अलर्ट",
+    "attackSimulator": "हमला सिमुलेटर",
     "policyBuilder": "पॉलिसी उत्पाद",
     "insuredFarmers": "किसान निर्देशिका",
     "adminInsurers": "बीमा कंपनियां",
@@ -21,7 +21,7 @@
   },
   "auth": {
     "welcome": "बीमारक्षक AI में साइन इन करें",
-    "subtitle": "किसानों, बीमा कंपनियों, जांचकर्ताओं और व्यवस्थापकों के लिए एकीकृत पोर्टल।",
+    "subtitle": "किसानों, बीमा कंपनियों, जांचकर्ताओं और व्यवस्थापकों के लिए ऑफ़लाइन-सक्षम बहुभाषी पोर्टल।",
     "identifier": "फ़ोन नंबर या ईमेल",
     "password": "पासवर्ड",
     "signIn": "साइन इन करें",
@@ -30,15 +30,15 @@
   },
   "farmer": {
     "hello": "नमस्ते",
-    "protectedCover": "कुल बीमित राशि",
+    "protectedCover": "सक्रिय बीमित राशि",
     "activePolicies": "सक्रिय पॉलिसियां",
     "openClaims": "लंबित दावे",
     "payoutsReceived": "प्राप्त मुआवजा",
     "quickActions": "त्वरित कार्य",
     "registerFarm": "नया खेत पंजीकृत करें",
-    "comparePlans": "पॉलिसियों की तुलना करें",
-    "submitClaim": "फसल नुकसान का दावा दर्ज करें",
-    "simulatePayout": "माइक्रो-इंश्योरेंस कैलकुलेटर",
+    "comparePlans": "MicroShield AI योजनाएं",
+    "submitClaim": "ClaimSaathi AI: दावा दर्ज करें",
+    "simulatePayout": "दावा अनुमानक (सांकेतिक)",
     "weatherAlerts": "मौसम और धोखाधड़ी सुरक्षा अलर्ट"
   },
   "common": {
@@ -50,6 +50,6 @@
     "exportCsv": "CSV निर्यात करें",
     "search": "खोजें...",
     "noData": "कोई डेटा उपलब्ध नहीं है",
-    "aiDisclaimer": "AI केवल क्षति और जोखिम मूल्यांकन में सहायता करता है; अंतिम निर्णय बीमा अधिकारी द्वारा लिया जाता है।"
+    "aiDisclaimer": "केवल सांकेतिक अनुमान। अंतिम निर्णय अधिकृत बीमा अधिकारी द्वारा लिया जाता है।"
   }
 }

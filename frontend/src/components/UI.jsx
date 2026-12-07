@@ -25,6 +25,9 @@ export function StatusBadge({ status }) {
     OPEN: "bg-amber-50 text-amber-700 border-amber-200",
     REJECTED: "bg-rose-50 text-rose-700 border-rose-200",
     SUSPENDED: "bg-rose-50 text-rose-700 border-rose-200",
+    EXHAUSTED: "bg-orange-50 text-orange-800 border-orange-200",
+    EXPIRED: "bg-slate-200 text-slate-600 border-slate-300",
+    CANCELLED: "bg-rose-50 text-rose-700 border-rose-200",
     ARCHIVED: "bg-slate-100 text-slate-500 border-slate-200",
     DRAFT: "bg-slate-100 text-slate-600 border-slate-200",
   };

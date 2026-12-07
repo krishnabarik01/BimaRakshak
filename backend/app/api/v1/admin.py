@@ -26,7 +26,7 @@ from app.schemas.admin import (
     UpdateUserRoleStatusRequest,
 )
 from app.schemas.auth import UserSummary
-from app.services.audit import write_audit_log
+from app.services.audit import verify_audit_chain, write_audit_log
 
 router = APIRouter(prefix="/admin", tags=["Platform Admin"])
 
@@ -259,6 +259,14 @@ async def update_integration(
         details={"is_enabled": item.is_enabled, "provider": item.provider_name},
     )
     return item
+
+
+@router.get("/audit-logs/verify")
+async def verify_audit_logs_chain(
+    current_user: User = Depends(require_roles("PLATFORM_ADMIN")),
+    db: AsyncSession = Depends(get_db),
+):
+    return await verify_audit_chain(db)
 
 
 @router.get("/audit-logs")
