@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
     FRONTEND_ORIGIN: str = "http://localhost:5173"
+    FRONTEND_ORIGIN_REGEX: str = ""
     OPEN_METEO_BASE_URL: str = "https://api.open-meteo.com/v1/forecast"
     OPEN_METEO_ARCHIVE_URL: str = "https://archive-api.open-meteo.com/v1/archive"
     NDVI_PROVIDER: str = "simulated"

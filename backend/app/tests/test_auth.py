@@ -106,3 +106,56 @@ def test_mock_otp_disabled_in_production(monkeypatch):
         },
     )
     assert reg_resp.status_code == 503
+
+
+def test_demo_accounts_login_and_cors():
+    import asyncio
+    import httpx
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import NullPool
+    from app.db.session import DATABASE_URL, get_db
+
+    if not DATABASE_URL:
+        pytest.skip("DATABASE_URL not configured")
+
+    async def _run():
+        eng = create_async_engine(DATABASE_URL, poolclass=NullPool)
+        session_maker = async_sessionmaker(eng, class_=AsyncSession, expire_on_commit=False)
+
+        async def override_get_db():
+            async with session_maker() as session:
+                yield session
+
+        app.dependency_overrides[get_db] = override_get_db
+        try:
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                demo_creds = [
+                    ("admin@bimarakshak.in", "Admin@123", "PLATFORM_ADMIN"),
+                    ("9876543210", "Farmer@123", "FARMER"),
+                    ("officer@agrisure.in", "Demo@123", "INSURER_OFFICER"),
+                    ("admin@agrisure.in", "Demo@123", "INSURER_ADMIN"),
+                    ("investigator@kisanshield.in", "Demo@123", "INVESTIGATOR"),
+                ]
+                for ident, pwd, expected_role in demo_creds:
+                    resp = await client.post("/api/v1/auth/login", json={"identifier": ident, "password": pwd})
+                    assert resp.status_code == 200, f"Demo login failed for {ident}: {resp.text}"
+                    data = resp.json()
+                    assert data["user"]["role"] == expected_role
+                    assert data["access_token"]
+
+                cors_resp = await client.options(
+                    "/api/v1/auth/login",
+                    headers={
+                        "Origin": "http://localhost:5173",
+                        "Access-Control-Request-Method": "POST",
+                    },
+                )
+                assert cors_resp.status_code == 200
+                assert cors_resp.headers.get("access-control-allow-origin") == "http://localhost:5173"
+        finally:
+            app.dependency_overrides.clear()
+            await eng.dispose()
+
+    asyncio.run(_run())
+

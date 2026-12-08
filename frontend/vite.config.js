@@ -26,6 +26,11 @@ export default defineConfig({
         ],
       },
       workbox: {
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
+        navigateFallback: "/index.html",
+        navigateFallbackDenylist: [/^\/api/, /^\/uploads/],
         globPatterns: ["**/*.{js,css,html,svg,json,woff2}"],
         runtimeCaching: [
           {

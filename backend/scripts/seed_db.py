@@ -439,10 +439,36 @@ def build_seed_sql() -> str:
 
 
 def main() -> None:
+    import argparse
+    import asyncio
+    import asyncpg
+    from app.core.config import get_settings
+
+    parser = argparse.ArgumentParser(description="Generate and optionally apply BimaRakshak AI seed data.")
+    parser.add_argument("--apply", action="store_true", help="Apply database/003_seed_data.sql directly to DATABASE_URL")
+    args = parser.parse_args()
+
     sql_text = build_seed_sql()
     out_path = Path(__file__).resolve().parents[2] / "database" / "003_seed_data.sql"
     out_path.write_text(sql_text, encoding="utf-8")
     print(f"Wrote seed SQL to {out_path} ({len(sql_text)} bytes)")
+
+    if args.apply:
+        db_url = get_settings().DATABASE_URL
+        if not db_url:
+            raise RuntimeError("DATABASE_URL is not configured in backend/.env")
+        pg_url = db_url.replace("postgresql+asyncpg://", "postgresql://", 1)
+
+        async def _apply():
+            conn = await asyncpg.connect(pg_url)
+            try:
+                await conn.execute(sql_text)
+                cnt = await conn.fetchval("SELECT count(*) FROM public.users")
+                print(f"Applied seed SQL to Supabase PostgreSQL (total users: {cnt})")
+            finally:
+                await conn.close()
+
+        asyncio.run(_apply())
 
 
 if __name__ == "__main__":

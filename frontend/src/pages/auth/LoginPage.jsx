@@ -4,6 +4,7 @@ import { ArrowRight, Lock, Phone, ShieldCheck, Sprout } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { getPortalHomeForRole, useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
+import { API_BASE_URL, IS_API_CONFIG_MISSING_IN_PROD } from "../../services/api";
 import LanguageSwitcher from "../../components/LanguageSwitcher";
 
 const DEMO_ACCOUNTS = [
@@ -30,11 +31,24 @@ export default function LoginPage() {
     setError("");
     setSubmitting(true);
     try {
-      const user = await login(identifier, password);
+      const user = await login(identifier.trim(), password);
       showToast(`Welcome back, ${user.full_name}`);
       navigate(getPortalHomeForRole(user.role), { replace: true });
     } catch (err) {
-      setError(err.response?.data?.detail || "Invalid credentials. Please check and retry.");
+      if (!err.response) {
+        setError(
+          IS_API_CONFIG_MISSING_IN_PROD
+            ? "VITE_API_BASE_URL is not configured for this deployed frontend. Set it in Vercel Environment Variables to your deployed backend URL (ending in /api/v1) and redeploy."
+            : `Cannot reach backend API at ${API_BASE_URL}. Ensure the backend server is running and CORS allows ${window.location.origin}.`
+        );
+      } else if (err.response.status >= 500) {
+        setError(
+          err.response?.data?.detail ||
+            "Backend server error during sign in. Check DATABASE_URL, JWT_SECRET, and Supabase connectivity."
+        );
+      } else {
+        setError(err.response?.data?.detail || "Invalid credentials. Please check and retry.");
+      }
     } finally {
       setSubmitting(false);
     }

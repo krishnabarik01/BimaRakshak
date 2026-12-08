@@ -1,11 +1,31 @@
 import axios from "axios";
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api/v1";
+function resolveApiBaseUrl() {
+  const configured = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
+  if (configured) {
+    return configured.endsWith("/api/v1") ? configured : `${configured}/api/v1`;
+  }
+  if (import.meta.env.PROD && typeof window !== "undefined") {
+    // Allow same-origin reverse proxy if VITE_API_BASE_URL wasn't injected,
+    // while avoiding silent localhost requests from HTTPS deployments.
+    if (window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1") {
+      return `${window.location.origin}/api/v1`;
+    }
+  }
+  return "http://localhost:8000/api/v1";
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
+export const IS_API_CONFIG_MISSING_IN_PROD =
+  Boolean(import.meta.env.PROD) &&
+  !(import.meta.env.VITE_API_BASE_URL || "").trim() &&
+  typeof window !== "undefined" &&
+  window.location.hostname !== "localhost" &&
+  window.location.hostname !== "127.0.0.1";
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 15000,
+  timeout: 45000,
 });
 
 api.interceptors.request.use((config) => {
