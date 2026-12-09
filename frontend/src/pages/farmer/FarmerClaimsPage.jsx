@@ -33,6 +33,7 @@ export default function FarmerClaimsPage() {
   const [wizardOpen, setWizardOpen] = useState(false);
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [files, setFiles] = useState([]);
 
   const [captureMeta, setCaptureMeta] = useState([]);
@@ -57,30 +58,56 @@ export default function FarmerClaimsPage() {
     }
   };
 
+  const discardQueuedDraft = async (draftId) => {
+    await removeClaimDraft(draftId);
+    await refreshQueue();
+    showToast("Queued draft discarded.");
+  };
+
   const syncQueuedDrafts = async () => {
+    if (syncing) return;
+    setSyncing(true);
     try {
       const drafts = await listClaimDrafts();
       if (!drafts?.length) return;
       let synced = 0;
+      let lastError = "";
+      let networkOffline = false;
       for (const d of drafts) {
-        const fd = new FormData();
-        Object.entries(d.form).forEach(([k, v]) => fd.append(k, String(v)));
-        fd.append("capture_metadata", JSON.stringify(d.captureMeta || []));
-        (d.files || []).forEach((f) => {
-          const blob = new Blob([f.buffer], { type: f.type || "image/jpeg" });
-          fd.append("files", blob, f.name);
-        });
-        await api.post("/claims", fd);
-        await removeClaimDraft(d.id);
-        synced += 1;
+        try {
+          const fd = new FormData();
+          Object.entries(d.form || {}).forEach(([k, v]) => fd.append(k, String(v ?? "")));
+          fd.append("capture_metadata", JSON.stringify(d.captureMeta || []));
+          (d.files || []).forEach((f) => {
+            const blob = new Blob([f.buffer], { type: f.type || "image/jpeg" });
+            fd.append("files", blob, f.name);
+          });
+          await api.post("/claims", fd);
+          await removeClaimDraft(d.id);
+          synced += 1;
+        } catch (err) {
+          if (!err.response) {
+            networkOffline = true;
+            break;
+          }
+          const detail = err.response?.data?.detail;
+          lastError = Array.isArray(detail)
+            ? detail.map((item) => item?.msg || JSON.stringify(item)).join("; ")
+            : detail || `Sync failed (HTTP ${err.response.status})`;
+        }
       }
+      await refreshQueue();
       if (synced > 0) {
         showToast(`Synced ${synced} queued offline claim(s)!`);
-        refreshQueue();
         loadAll();
       }
-    } catch {
-      // Keep remaining drafts queued if server unreachable
+      if (lastError) {
+        showToast(lastError, "error");
+      } else if (networkOffline && synced === 0) {
+        showToast("Backend server unreachable; draft kept queued.", "warning");
+      }
+    } finally {
+      setSyncing(false);
     }
   };
 
@@ -314,21 +341,32 @@ export default function FarmerClaimsPage() {
             {isOnline && queuedDrafts.length > 0 && (
               <button
                 type="button"
+                disabled={syncing}
                 onClick={syncQueuedDrafts}
-                className="px-3 py-1 rounded-lg bg-amber-700 text-white font-semibold"
+                className="px-3 py-1 rounded-lg bg-amber-700 text-white font-semibold disabled:opacity-60"
               >
-                Sync Now ({queuedDrafts.length})
+                {syncing ? "Syncing..." : `Sync Now (${queuedDrafts.length})`}
               </button>
             )}
           </div>
           {queuedDrafts.map((d) => (
-            <div key={d.id} className="flex items-center justify-between rounded-xl bg-white border border-amber-200 px-3 py-2">
+            <div key={d.id} className="flex items-center justify-between gap-2 rounded-xl bg-white border border-amber-200 px-3 py-2">
               <span>
                 {d.form?.damage_cause} ({d.form?.claimed_damage_pct}%) · {d.files?.length || 0} photo(s)
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
-                Queued
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
+                  Queued
+                </span>
+                <button
+                  type="button"
+                  disabled={syncing}
+                  onClick={() => discardQueuedDraft(d.id)}
+                  className="px-2 py-0.5 rounded-md border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold text-[11px] disabled:opacity-50"
+                >
+                  Discard
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -567,7 +605,7 @@ export default function FarmerClaimsPage() {
             {step < 2 ? (
               <button
                 type="button"
-                disabled={step === 0 && !form.farmer_policy_id}
+                disabled={(step === 0 && !form.farmer_policy_id) || (step === 1 && !form.description.trim())}
                 onClick={() => setStep((s) => s + 1)}
                 className="h-12 px-6 rounded-xl bg-forest-900 text-white text-sm font-semibold hover:bg-forest-800 disabled:opacity-40"
               >

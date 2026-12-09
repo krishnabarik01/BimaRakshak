@@ -28,7 +28,7 @@ export default function FarmerDashboard() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    Promise.all([
+    Promise.allSettled([
       api.get("/farmers/dashboard"),
       api.get("/farmers/policies"),
       api.get("/claims"),
@@ -36,11 +36,11 @@ export default function FarmerDashboard() {
       api.get("/weather/current?latitude=20.4792&longitude=86.1108"),
     ])
       .then(([d, p, c, n, w]) => {
-        setStats(d.data);
-        setPolicies(p.data.slice(0, 3));
-        setClaims(c.data.slice(0, 3));
-        setNotifications(n.data.slice(0, 4));
-        setWeather(w.data);
+        if (d.status === "fulfilled") setStats(d.value.data);
+        if (p.status === "fulfilled") setPolicies((p.value.data || []).slice(0, 3));
+        if (c.status === "fulfilled") setClaims((c.value.data || []).slice(0, 3));
+        if (n.status === "fulfilled") setNotifications((n.value.data || []).slice(0, 4));
+        if (w.status === "fulfilled") setWeather(w.value.data);
       })
       .finally(() => setLoading(false));
   }, []);
@@ -68,12 +68,12 @@ export default function FarmerDashboard() {
             Manage farms, compare multi-insurer plans, and track proportional crop damage payouts.
           </p>
         </div>
-        {weather?.weather && (
+        {weather?.weather && weather.weather.temperature_c != null && (
           <div className="rounded-xl bg-white/10 border border-white/20 px-4 py-3 flex items-center gap-3 shrink-0">
             <CloudRain className="h-7 w-7 text-amber-300" />
             <div className="text-xs">
               <p className="font-semibold text-white">
-                {weather.weather.temperature_c}°C · Rain {weather.weather.rainfall_mm_7d} mm
+                {weather.weather.temperature_c}°C · Rain {weather.weather.rainfall_mm_7d ?? 0} mm
               </p>
               <p className="text-emerald-100">{weather.weather.advisory}</p>
             </div>

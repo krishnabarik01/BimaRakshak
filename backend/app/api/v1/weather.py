@@ -12,22 +12,25 @@ async def get_current_weather(
 ):
     snapshot = await fetch_weather_snapshot(latitude, longitude, damage_cause or None)
     alerts = []
-    if snapshot.get("rainfall_mm_7d", 0) >= 50:
+    rainfall = snapshot.get("rainfall_mm_7d")
+    windspeed = snapshot.get("windspeed_kmh")
+    temperature = snapshot.get("temperature_c")
+    if rainfall is not None and rainfall >= 50:
         alerts.append({
             "severity": "WARNING",
             "title": "Heavy Rainfall Advisory",
-            "message": f"Cumulative rainfall {snapshot['rainfall_mm_7d']} mm forecast. Ensure field drainage is clear.",
+            "message": f"Cumulative rainfall {rainfall} mm forecast. Ensure field drainage is clear.",
         })
-    if snapshot.get("windspeed_kmh", 0) >= 40:
+    if windspeed is not None and windspeed >= 40:
         alerts.append({
             "severity": "CRITICAL",
             "title": "High Wind / Storm Alert",
-            "message": f"Peak wind speeds up to {snapshot['windspeed_kmh']} km/h expected.",
+            "message": f"Peak wind speeds up to {windspeed} km/h expected.",
         })
-    if snapshot.get("temperature_c", 0) >= 38:
+    if temperature is not None and temperature >= 38:
         alerts.append({
             "severity": "WARNING",
             "title": "Heat & Moisture Stress Alert",
-            "message": f"High temperature ({snapshot['temperature_c']}°C) detected. Monitor soil moisture.",
+            "message": f"High temperature ({temperature}°C) detected. Monitor soil moisture.",
         })
     return {"weather": snapshot, "alerts": alerts}

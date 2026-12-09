@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from app.api.v1.claims import submit_claim
+from app.api.v1.weather import get_current_weather
 from app.db.session import DATABASE_URL
 from app.models.entities import (
     AuditLog,
@@ -61,6 +62,10 @@ def test_weather_unavailable_never_fabricates_and_neutralizes_fraud(monkeypatch)
     assert wx["source"] == "unavailable"
     assert wx["severity_score"] is None
     assert wx["rainfall_mm_7d"] is None
+
+    current_resp = asyncio.run(get_current_weather(latitude=20.47, longitude=86.11, damage_cause=""))
+    assert current_resp["weather"]["source"] == "unavailable"
+    assert current_resp["alerts"] == []
 
     res = get_fraud_engine().score(
         FraudFeatureInput(
